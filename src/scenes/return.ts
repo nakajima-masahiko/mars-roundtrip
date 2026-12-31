@@ -1,0 +1,247 @@
+import * as THREE from 'three/webgpu';
+import { ease, lerp, ramp, smooth, track } from '../core/math';
+import { EntryGlow, Particles } from '../objects/effects';
+import { environment } from '../objects/env';
+import { EarthSea, waveHeight, waveNormal } from '../objects/ocean';
+import { createEarth, type Planet } from '../objects/planet';
+import { NOSE_Z, createShip, type Ship } from '../objects/ship';
+import { createCapsule, createParachutes } from '../objects/vehicles';
+import { vec3 } from 'three/tsl';
+import { SpaceScene } from './space';
+import type { Shot } from './types';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+const R = 6_371_000;
+const SPLASH = 66;
+
+/** 場面8: 復路と帰還。近づく地球、突入、パラシュート、着水 */
+export class ReturnScene extends SpaceScene {
+  private earth!: Planet;
+  private ship!: Ship;
+  private capsule!: THREE.Group;
+  private glow!: EntryGlow;
+  private readonly entryLight = new THREE.PointLight(0xffb070, 0, 40, 1.3);
+
+  private readonly surface = new THREE.Scene();
+  private sea!: EarthSea;
+  private seaCapsule!: THREE.Group;
+  private chutes!: ReturnType<typeof createParachutes>;
+  private splash!: Particles;
+  private readonly seaSun = new THREE.DirectionalLight(0xffc890, 3.2);
+  private atSea = false;
+
+  async load(): Promise<void> {
+    const { assets, quality, renderer } = this.ctx;
+    const [day, mask] = await Promise.all([assets.texture('earth_day'), assets.texture('earth_mask'), this.loadSky()]);
+    this.earth = createEarth(day, mask, quality.atmosphereSteps);
+    this.earth.mesh.scale.setScalar(R);
+    this.planets = [this.earth];
+    this.ship = createShip();
+    this.capsule = createCapsule();
+    this.glow = new EntryGlow(2.6, 40, [4.2, 3.0, 2.2], [1.7, 0.55, 0.2]);
+    this.capsule.add(this.glow.group, this.entryLight);
+    this.entryLight.position.set(0, 0, 4);
+    this.scene.add(this.earth.mesh, this.ship.group, this.capsule);
+    this.scene.environment = environment(renderer, {
+      sun: new THREE.Vector3(1, 0.4, 0), planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.3, planetColor: [0.32, 0.44, 0.64], sunPower: 0,
+    });
+    this.shadows(66);
+
+    this.sea = new EarthSea(quality.level);
+    this.seaCapsule = new THREE.Group();
+    const c = createCapsule();
+    c.rotation.x = Math.PI / 2;
+    this.seaCapsule.add(c);
+    this.chutes = createParachutes();
+    this.splash = new Particles({
+      count: Math.round(1100 * quality.density), seed: 21, color: [0.92, 0.86, 0.82], opacity: 0.42,
+      motion: (r: any, time: any) => {
+        const t = time.sub(r.x.mul(0.35)).max(0);
+        const a = r.y.mul(Math.PI * 2);
+        const v = r.z.mul(5.5).add(2.5);
+        return {
+          position: vec3(a.cos().mul(t.mul(v).add(2.2)), t.mul(r.w.mul(8).add(3.5)).sub(t.mul(t).mul(4.9)), a.sin().mul(t.mul(v).add(2.2))),
+          size: t.mul(r.w.mul(0.75).add(0.12)).add(0.1),
+          alpha: t.smoothstep(0, 0.1).mul(t.smoothstep(2.1, 0.9)),
+        };
+      },
+    });
+    const s = this.seaSun;
+    s.castShadow = true;
+    s.shadow.mapSize.setScalar(1024);
+    Object.assign(s.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 200 });
+    s.shadow.normalBias = 0.03;
+    this.surface.add(this.sea.group, this.seaCapsule, this.chutes.group, this.splash.mesh, s, s.target);
+    this.surface.environment = environment(renderer, {
+      sun: new THREE.Vector3(-0.5, 0.2, 0.85), sunPower: 0, space: [0.36, 0.42, 0.55], sunColor: [1, 0.6, 0.35], planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.02, planetColor: [0.05, 0.09, 0.12],
+    });
+  }
+
+  override get views(): THREE.Scene[] {
+    return [this.scene, this.surface];
+  }
+
+  override get active(): THREE.Scene {
+    return this.atSea ? this.surface : this.scene;
+  }
+
+  private readonly camA = track([[0, -92, 40, -188], [22, -42, 24, -146]]);
+  private readonly camB = track([[22, 15, 6, 74], [34, 9.5, 3.2, 86]]);
+  private readonly camC = track([[34, 13, 4, 3], [51, 10, 1.2, 8]]);
+
+  update(t: number): Shot {
+    const s = this.shot;
+    s.up.set(0, 1, 0);
+    s.pitch = [-1.2, 1.2];
+    s.shake = 0;
+    s.floor = undefined;
+    s.fade = Math.max(smooth(1.4 - t, 0, 1.4), ...[22, 34, 51].map((c) => 1 - Math.min(1, Math.abs(t - c) / 0.8)));
+    this.atSea = t >= 51;
+    if (this.atSea) return this.home(t, s);
+
+    const mesh = this.earth.mesh;
+    this.earth.time.value = t;
+    s.near = 0.5;
+    this.ship.group.visible = t < 34;
+    this.ship.setTime(t);
+    this.glow.group.visible = false;
+    this.entryLight.intensity = 0;
+    this.sun.intensity = 3.3;
+    this.sun.color.setRGB(1, 0.95, 0.88);
+    if (t < 22) {
+      const k = ramp(t, 0, 22);
+      const d = Math.exp(lerp(Math.log(2.4e9), Math.log(2.6e7), 0.35 * k + 0.65 * ease(k)));
+      mesh.position.copy(new THREE.Vector3(0.2, 0.03, 1).normalize().multiplyScalar(d));
+      mesh.rotation.set(0.41, 3.4 + t * 0.02, 0);
+      this.setSun(new THREE.Vector3(-0.85, 0.3, -0.3));
+      this.ship.group.position.set(0, 0, 0);
+      this.capsule.position.set(0, 0, NOSE_Z + 3.2);
+      this.capsule.rotation.set(0, 0, 0);
+      this.scene.environmentIntensity = 0.12;
+      this.sky.brightness.value = 1;
+      s.cut = 0;
+      s.far = 5e9;
+      this.camA(t, s.position);
+      s.target.set(12, 4, 40);
+      s.fov = 38;
+      s.exposure = 1.1;
+      s.bloom = 0.35;
+      this.readout = {};
+      return s;
+    }
+    s.far = 5e7;
+    if (t < 34) {
+      // カプセルが機首を離れる
+      const u = t - 22;
+      const gap = 0.35 * u + 0.12 * u * u;
+      mesh.position.set(-600_000, -R - 500_000, -4_300_000);
+      mesh.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.7 - t * 0.004).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.4, 2.0, 0.3)));
+      this.setSun(new THREE.Vector3(0.75, 0.42, 0.42), new THREE.Vector3(0, 0, 30));
+      this.ship.group.position.set(0, 0, 0);
+      this.capsule.position.set(0, 0, NOSE_Z + 3.2 + gap);
+      this.capsule.rotation.set(0, 0, 0.02 * u);
+      this.scene.environmentIntensity = 0.6;
+      this.sky.brightness.value = 0.4;
+      s.cut = 1;
+      this.camB(t, s.position);
+      s.target.set(0, 0, NOSE_Z + 2 + gap * 0.75);
+      s.fov = 50;
+      s.exposure = 1.05;
+      s.bloom = 0.3;
+      this.readout = { altitudeOf: '地球', altitudeKm: 1900 - u * 60 };
+      return s;
+    }
+    // 夜の側から突入する
+    const u = ramp(t, 34, 51);
+    const entry = smooth(t, 34.8, 38) * (1 - smooth(t, 48, 51) * 0.7);
+    const alt = lerp(122_000, 48_000, ease(u));
+    mesh.position.set(0, -R - alt, 0);
+    mesh.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 2.35 - u * 0.12).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.55, 0.4, 0.2)));
+    const e = lerp(-0.24, -0.06, u);
+    this.setSun(new THREE.Vector3(-0.3, Math.sin(e), Math.cos(e)));
+    this.sun.intensity = 1.6 * smooth(e, -0.2, -0.05);
+    this.sun.color.setRGB(1, 0.62, 0.36);
+    this.capsule.position.set(0, 0, 0);
+    this.capsule.rotation.set(0.3 + 0.012 * Math.sin(t * 6.3), 0.02 * Math.sin(t * 4.1), t * 0.03);
+    this.glow.group.visible = entry > 0.001;
+    this.glow.time.value = t;
+    this.glow.power.value = entry * (1 + 0.08 * Math.sin(t * 47) + 0.06 * Math.sin(t * 73));
+    this.entryLight.intensity = entry * 130 * (1 + 0.12 * Math.sin(t * 59));
+    this.scene.environmentIntensity = 0.06;
+    this.sky.brightness.value = 0.9;
+    s.cut = 2;
+    this.camC(t, s.position);
+    s.target.set(0, 0.4, -3.2);
+    s.fov = 54;
+    s.exposure = 1.05;
+    s.bloom = 0.35;
+    s.shake = 0.035 * entry;
+    this.readout = { altitudeOf: '地球', altitudeKm: alt / 1000, speedKmS: lerp(11.6, 2.2, ease(ramp(t, 37, 51))) };
+    return s;
+  }
+
+  private home(t: number, s: Shot): Shot {
+    const sea = this.sea;
+    sea.time.value = t;
+    const el = lerp(0.085, 0.135, ramp(t, 51, 90));
+    const dir = new THREE.Vector3(-0.42, Math.tan(el), 0.9).normalize();
+    sea.sunDir.value.copy(dir);
+    sea.day.value = lerp(0.12, 0.34, ramp(t, 51, 90));
+    const down = t < SPLASH;
+    const fall = SPLASH - t;
+    const float = waveHeight(0, 0, t) + 0.55;
+    const dip = down ? 0 : -1.5 * Math.exp(-(t - SPLASH) * 1.7) * Math.cos((t - SPLASH) * 4.4);
+    const y = down ? fall * 9.5 + waveHeight(0, 0, SPLASH) + 0.55 : float + dip;
+    const c = this.seaCapsule;
+    c.position.set(0, y, 0);
+    if (down) c.quaternion.setFromEuler(new THREE.Euler(0.09 * Math.sin(t * 1.1), 0.3 + t * 0.04, 0.07 * Math.sin(t * 0.83)));
+    else c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), waveNormal(0, 0, t)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05 * Math.sin(t * 1.6), 0.3 + SPLASH * 0.04 + (t - SPLASH) * 0.01, 0.06 * Math.sin(t * 1.2))));
+
+    // 着水後、パラシュートは風下へ倒れて沈む
+    const lost = ramp(t, SPLASH, SPLASH + 5);
+    this.chutes.open(Math.max(0.02, smooth(t, 51.6, 55.2)) * (1 - 0.35 * lost), t);
+    this.chutes.group.position.set(0, y + 3.2, 0);
+    this.chutes.group.rotation.set(0.05 * Math.sin(t * 0.8) + lost * 0.35, 0, 0.06 * Math.sin(t * 0.6) + ease(lost) * 1.3);
+    this.chutes.group.visible = t > 51.5 && lost < 0.98;
+    this.splash.time.value = Math.max(0, t - SPLASH);
+    this.splash.mesh.visible = t > SPLASH && t < SPLASH + 3;
+
+    sea.foam.value = down ? 0 : Math.exp(-(t - SPLASH) * 0.16);
+    sea.foamRadius.value = 2.5 + 5.5 * (1 - Math.exp(-Math.max(0, t - SPLASH) * 0.7));
+
+    this.seaSun.target.position.copy(c.position);
+    this.seaSun.position.copy(c.position).addScaledVector(dir, 90);
+    this.seaSun.target.updateMatrixWorld();
+    this.seaSun.intensity = 3.4;
+    this.seaSun.color.setRGB(1, 0.72, 0.46);
+    this.surface.environmentIntensity = 0.75;
+    s.near = 0.3;
+    s.far = 60_000;
+    s.exposure = 1.05;
+    s.bloom = 0.35;
+    s.floor = (x, z) => waveHeight(x, z, t) + 0.6;
+    this.readout = down ? { altitudeOf: '地球', altitudeKm: Math.max(0, y - 0.5) / 1000 } : {};
+    if (t < 62) {
+      s.cut = 3;
+      const a = lerp(-2.3, -1.85, ramp(t, 51, 62));
+      s.position.set(Math.cos(a) * 62, y + lerp(6, -10, ramp(t, 51, 62)), Math.sin(a) * 62);
+      s.target.set(0, y + 15, 0);
+      s.fov = 50;
+    } else {
+      s.cut = 4;
+      const u = ease(ramp(t, 64, 90));
+      const near = 1 - 0.56 * ease(ramp(t, 63, 71));
+      s.position.set(lerp(20, 26, u) * near, 0, lerp(-54, -74, u) * near);
+      s.position.y = waveHeight(s.position.x, s.position.z, t) * 0.55 + lerp(2.4, 5.2, u);
+      s.target.set(lerp(0, -4, u), 1.2 + Math.max(0, y) * 0.62 + 4 * (1 - ramp(t, 63, 69)), 0);
+      s.fov = lerp(50, 42, u);
+    }
+    return s;
+  }
+
+  override beforeRender(camera: THREE.PerspectiveCamera): void {
+    if (this.atSea) this.sea.follow(camera);
+    else super.beforeRender(camera);
+  }
+}
