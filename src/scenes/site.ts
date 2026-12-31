@@ -3,6 +3,7 @@ import { footShade } from '../objects/crew';
 import { breathe } from '../core/math';
 import { uniform, vec3, vec4 } from 'three/tsl';
 import { createAstronaut, createBase, createRover, type Astronaut, type Base, type Rover } from '../objects/base';
+import { DustDevil } from '../objects/devil';
 import { Particles, type Plume } from '../objects/effects';
 import { environment } from '../objects/env';
 import { landerPlumes } from '../objects/fleet';
@@ -37,6 +38,8 @@ export interface MarsSite {
   storm: Particles;
   /** 探査車が巻き上げる砂 */
   trail: Particles;
+  /** 遠くの塵旋風。見せる場面だけ visible にする */
+  devils: DustDevil[];
   /** 着陸場の地面の高さ */
   padY: number;
   prepare(camera: THREE.Camera): void;
@@ -148,14 +151,15 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
     },
   });
 
+  const devils = [new DustDevil(340, 165, 3), new DustDevil(300, 120, 11)];
   const evening = new THREE.Group();
   evening.visible = false;
-  scene.add(evening, sky.group, ground, rocks, base.group, rover.group, body, blast.mesh, storm.mesh, trail.mesh, ...crew.map((c) => c.group));
+  scene.add(evening, sky.group, ground, rocks, base.group, rover.group, body, blast.mesh, storm.mesh, trail.mesh, ...devils.map((d) => d.mesh), ...crew.map((c) => c.group));
   scene.environment = environment(renderer, {
     sun: new THREE.Vector3(0, 1, 0), sunPower: 0, space: [0.5, 0.35, 0.23], planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.02, planetColor: [0.24, 0.13, 0.07],
   });
   return {
-    scene, field, air, base, rover, crew, sky, evening, blast, storm, trail, padY,
+    scene, field, air, base, rover, crew, sky, evening, blast, storm, trail, devils, padY,
     lander: { ...lander, body, plumes },
     prepare(camera) {
       air.follow(camera);
