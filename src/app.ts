@@ -140,7 +140,8 @@ export class App {
     this.seek(t);
     await this.prepare(locate(this.time).chapter.id);
     this.view.reset();
-    if (!this.manual) for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+    // 光の値は、画面の更新が1回進むごとに1度だけ反映される。待たずに続けて撮ると、前の時刻の光が残る
+    for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
   }
 
   /** いまの画面を画像にする（描画と同じ処理の中で読み出す） */

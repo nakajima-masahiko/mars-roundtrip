@@ -186,8 +186,8 @@ function craterTile(size: number): THREE.DataTexture {
     const R = 2 + 24 * r() ** 9 + 3 * r() ** 2;
     const fresh = 0.35 + 0.65 * r(), p = r() * 7;
     add(r() * size, r() * size, R * 2.2, (d, a) => {
-      const q = (d / R) * (1 + 0.06 * Math.sin(a * 3 + p) + 0.04 * Math.sin(a * 7 + p * 2));
-      const z = q < 1 ? -0.3 + 0.42 * q ** 2.6 : 0.12 * Math.exp(-(q - 1) * 4.2) * smooth(2.2 - q, 0, 0.6);
+      const q = (d / R) * (1 + 0.022 * Math.sin(a * 2 + p) + 0.014 * Math.sin(a * 5 + p * 2) + 0.008 * Math.sin(a * 11 + p * 3));
+      const z = q < 1 ? -0.27 + 0.39 * (0.25 * q * q + 0.75 * q ** 5) : 0.12 * Math.exp(-(q - 1) * 4.2) * smooth(2.2 - q, 0, 0.6);
       return z * R * fresh * 0.9;
     });
   }
