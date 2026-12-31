@@ -610,13 +610,14 @@ export function createRover(): Rover {
     }
     // 運転席。奥の壁の明かりが、二人の影を浮かび上がらせる
     k.add('cream', latheGeo([[1.47, 1.2], [0.01, 1.21]], 32));
+    k.add('cream', latheGeo([[1.475, 1.5], [1.47, 1.2]], 32));
     k.box('window', 1.7, 0.16, 0.03, { at: [0, 1.0, 1.24] });
     k.box('window', 0.5, 0.34, 0.03, { at: [0, 0.45, 1.24] });
     k.box('dark', 0.74, 1.5, 0.02, { at: [0, -0.05, 1.215] });
     k.box('dark', 2.3, 0.05, 1.5, { at: [0, -0.86, 1.95] });
     k.box('hullDark', 1.9, 0.4, 0.3, { at: [0, -0.52, 2.42] });
     k.box('dark', 1.9, 0.07, 0.46, { at: [0, -0.27, 2.36], rot: [0.25, 0, 0] });
-    for (const x of [-0.5, 0, 0.5]) k.box('window', 0.34, 0.14, 0.02, { at: [x, -0.16, 2.46], rot: [-0.35, 0, 0] });
+    for (const x of [-0.5, 0, 0.5]) k.box('dark', 0.34, 0.14, 0.02, { at: [x, -0.16, 2.46], rot: [-0.35, 0, 0] });
     for (const x of [-0.5, 0.5]) {
       k.add('fabric', new RoundedBoxGeometry(0.5, 0.12, 0.5, 2, 0.04), { at: [x, -0.4, 1.62] });
       k.add('fabric', new RoundedBoxGeometry(0.48, 0.8, 0.12, 2, 0.05), { at: [x, 0.08, 1.37] });

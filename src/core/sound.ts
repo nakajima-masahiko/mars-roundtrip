@@ -301,6 +301,27 @@ export class Sound {
     }
   }
 
+  private drive: { osc: OscillatorNode; gain: GainNode } | null = null;
+
+  /** 運転する探査車のモーター。pace は 0〜1 の速さ、null で止める */
+  motor(pace: number | null): void {
+    if (!this.g || (pace === null && !this.drive)) return;
+    const { ctx, master } = this.g, now = ctx.currentTime;
+    if (!this.drive) {
+      const osc = ctx.createOscillator(), gain = ctx.createGain(), f = ctx.createBiquadFilter();
+      osc.type = 'triangle';
+      f.type = 'lowpass';
+      f.frequency.value = 420;
+      gain.gain.value = 0;
+      osc.connect(f).connect(gain).connect(master);
+      osc.start();
+      this.drive = { osc, gain };
+    }
+    const on = pace !== null && this.enabled;
+    this.drive.gain.gain.setTargetAtTime(on ? 0.05 + 0.1 * pace : 0, now, 0.15);
+    if (pace !== null) this.drive.osc.frequency.setTargetAtTime(52 + 74 * pace, now, 0.12);
+  }
+
   /** 砂を踏む足音。宇宙服の中では、低くこもって聞こえる */
   foot(force: number): void {
     if (!this.g || !this.enabled) return;

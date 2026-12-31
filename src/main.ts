@@ -94,6 +94,7 @@ async function boot(): Promise<void> {
   app.onWalk = (w) => {
     w.onStep = (force) => sound.foot(force);
     sound.update(CALM[0] + (w.clock % CALM[1]), true);
+    sound.motor(w.seat ? Math.abs(w.rover.speed) / 9 : null);
     ui.strolling(w);
   };
   // 見ていた場所を覚えておき、次に開いたときに続きから見られるようにする

@@ -18,7 +18,7 @@ const SPOTS: readonly Spot[] = [
   { name: 'アンテナ', at: [-31, -13], look: [-46, -26] },
   { name: '着陸船', at: [146, -52], look: [165, -70] },
 ];
-/** 近づくと読める、もののはなし。[x, z, 近さ(m), 文] */
+/** 近づくと読める、もののはなし。先に書いたものを優先する。[x, z, 近さ(m), 文] */
 const NOTES: readonly (readonly [number, number, number, string])[] = [
   [-34, 17, 14, '温室。葉物と豆とトマトが、膜1枚で火星の外気と隔てられて育ちます。'],
   [58, 52, 18, '氷を掘る櫓。地面の下の氷は、水と空気と、帰りの燃料になります。'],
@@ -28,7 +28,6 @@ const NOTES: readonly (readonly [number, number, number, string])[] = [
   [122, 96, 14, '2隻めの貨物船。食べ物と機械を積んで、人の来る日を待っていました。'],
   [10, -64, 32, '太陽電池の畑。砂嵐の季節には発電が減るので、明かりを落として待ちます。'],
   [36, 37, 12, '燃料をつくる機械とタンク。火星の空気と氷から、帰りの燃料と酸素をつくります。'],
-  [0, 63, 8, '探査車。中は空気で満たされていて、宇宙服を脱いで乗れます。'],
   [2, 3, 46, '居住棟。かぶせた土が、宇宙から来る放射線と、夜の寒さを防ぎます。'],
 ];
 const HOURS: readonly [Hour, string][] = [['morning', '朝'], ['evening', '夕方'], ['night', '夜']];
@@ -55,13 +54,13 @@ export class Stroll {
   private stick = { x: 0, y: 0 };
   private readonly note = el('p', 'walknote');
   private since = 0;
-  private readonly help = matchMedia('(pointer: coarse)').matches
-    ? '左の丸で歩き、景色をなぞると見回せます'
-    : 'W A S D で歩く。ドラッグか左右の矢印で見回す。Shift で速く、スペースで跳ぶ';
+  private readonly touch = matchMedia('(pointer: coarse)').matches;
+  private readonly seat = button('運転席から見る', () => this.walk.board(this.walk.seat === 'cab' ? 'chase' : 'cab'));
 
   constructor(private readonly app: App, private readonly leave: () => void, photo: () => void) {
     const top = el('div', 'spots'), row = el('div', 'hours');
     for (const s of SPOTS) top.append(button(s.name, () => this.go(s)));
+    top.append(button('探査車に乗る', () => this.board(), 'board'));
     for (const [h, name] of HOURS) {
       const b = button(name, () => this.setHour(h));
       this.hours.set(h, b);
@@ -73,7 +72,9 @@ export class Stroll {
     pad.append(knob);
     this.bindStick(pad, knob);
     const hop = button('跳ぶ', () => this.walk.jump(), 'hop');
-    this.panel.append(top, row, pad, hop, this.note);
+    const ride = el('div', 'ride');
+    ride.append(this.seat, button('降りる', () => this.walk.alight()));
+    this.panel.append(top, row, pad, hop, ride, this.note);
     this.panel.hidden = true;
     document.body.append(this.panel);
   }
@@ -113,19 +114,28 @@ export class Stroll {
 
   /** はじめは操作の説明を、そのあとは近くにあるもののはなしを出す */
   tell(w: Walk): void {
+    this.panel.classList.toggle('riding', w.seat !== null);
+    const other = w.seat === 'cab' ? '外から見る' : '運転席から見る';
+    if (this.seat.textContent !== other) this.seat.textContent = other;
     let text = '';
     if (w.clock - this.since < 7) text = this.help;
     else {
-      let best = 1;
-      for (const [x, z, r, t] of NOTES) {
-        const d = Math.hypot(w.x - x, w.z - z) / r;
-        if (d < best) [best, text] = [d, t];
-      }
+      text = NOTES.find(([x, z, r]) => Math.hypot(w.x - x, w.z - z) < r)?.[3] ?? '';
     }
     if (text === this.note.dataset.text) return;
     this.note.dataset.text = text;
     this.note.classList.toggle('on', text !== '');
     if (text) this.note.textContent = phrases(text);
+  }
+
+  private get help(): string {
+    if (this.walk.seat) return this.touch ? '左の丸を上へ倒すと進み、横へ倒すと曲がります' : 'W で進み、S で止まって下がる。A と D で曲がり、ドラッグで見回す';
+    return this.touch ? '左の丸で歩き、景色をなぞると見回せます' : 'W A S D で歩く。ドラッグか左右の矢印で見回す。Shift で速く、スペースで跳ぶ';
+  }
+
+  private board(): void {
+    this.since = this.walk.clock;
+    this.walk.board('chase');
   }
 
   private go(s: Spot): void {
