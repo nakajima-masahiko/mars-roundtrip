@@ -131,6 +131,7 @@ export class LandingScene extends SpaceScene {
     const h = Math.max(0, this.height(t));
     const rest = restHeight(site);
     const body = site.lander.body;
+    site.lander.ladder.visible = false;
     const sway = smooth(h, 20, 400);
     const drift = smooth(h, 0, 2300);
     body.visible = true;

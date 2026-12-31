@@ -99,6 +99,29 @@ export function createLander(): Lander {
   return { group, setLegs };
 }
 
+/** はしごの足元と、乗降口の台。原点は機体、上が +y、乗降口が +x。地面は LANDER_FOOT */
+export const LADDER = { foot: 6.75, slope: 0.19, deck: 3.05 } as const;
+export function createLadder(): THREE.Group {
+  const k = new Kit();
+  const { foot, slope, deck } = LADDER;
+  const at = (h: number, z: number, out = 0): [number, number, number] => [foot - (h - LANDER_FOOT) * slope + out, h, z];
+  for (const s of [-1, 1]) {
+    k.rod('metal', at(LANDER_FOOT + 0.02, s * 0.27), at(deck, s * 0.27), 0.032, 10);
+    k.box('hullDark', 0.24, 0.05, 0.16, { at: [foot, LANDER_FOOT + 0.03, s * 0.27] });
+    for (const h of [-1.2, 1.2]) k.rod('metal', at(h, s * 0.27), [5.3 - Math.max(0, h) * 0.18, h + 0.2, s * 0.27], 0.022, 8);
+    // 台の手すり
+    k.rod('accent', at(deck, s * 0.6), at(deck, s * 0.6).map((v, i) => (i === 1 ? v + 1.05 : v)) as [number, number, number], 0.024, 10);
+    k.rod('accent', [4.75, deck + 1.05, s * 0.6], at(deck, s * 0.6).map((v, i) => (i === 1 ? v + 1.05 : v)) as [number, number, number], 0.024, 10);
+    k.rod('metal', at(deck, s * 0.5), [5.0, deck - 1.1, s * 0.5], 0.03, 8);
+  }
+  const rungs = Math.floor((deck - LANDER_FOOT) / 0.3);
+  for (let i = 1; i <= rungs; i++) k.rod(i < 4 ? 'accent' : 'metal', at(LANDER_FOOT + i * 0.3, -0.27), at(LANDER_FOOT + i * 0.3, 0.27), 0.02, 10);
+  k.box('hullDark', 0.75, 0.07, 1.3, { at: [4.98, deck - 0.02, 0] });
+  // 足元を照らす灯り
+  for (const s of [-1, 1]) k.box('lamp', 0.05, 0.08, 0.16, { at: [5.34, deck - 0.12, s * 0.42] });
+  return k.build();
+}
+
 /** 帰還カプセル。+z が耐熱面、-z が頭頂 */
 export const createCapsule = (): THREE.Group => once('capsule', capsuleBody);
 
