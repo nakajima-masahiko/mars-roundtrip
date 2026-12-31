@@ -70,7 +70,7 @@ export interface Caption {
 const c = (scene: SceneId, from: number, to: number, text: string): Caption => ({ scene, from, to, text });
 
 export const CAPTIONS: readonly Caption[] = [
-  c('orbit', 7, 15, '2035年6月。高度400キロの地球周回軌道。'),
+  c('orbit', 7, 15, '2035年6月。高度400キロから見る、日本列島の夜明け。'),
   c('orbit', 17, 27, '往還船「かなた」。6人を乗せて、火星へ行って帰ってくるための船です。'),
   c('orbit', 30, 40, '半径38メートルの輪が毎分3回まわり、火星と同じ重さを中につくります。'),
   c('orbit', 44, 55, '行きに200日、滞在に553日、帰りに200日。953日の旅が始まります。'),
