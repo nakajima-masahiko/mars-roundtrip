@@ -275,20 +275,22 @@ export function createEarth(day: THREE.Texture, mask: THREE.Texture, steps: numb
       const cloudUV = uv.add(drift).toVar();
       const raw = tex(mask, cloudUV).g.toVar();
       const cloud = raw.toVar();
+      // 雲の画像そのものを縮めて重ね、縁を崩す。極の近くの引き伸ばされた部分は使わない
+      const again = (k: number): N => (texture(mask, vec2(uv.x.mul(k).fract(), uv.y.mul(k).fract().mul(2).sub(1).abs().mul(0.5).add(0.25))) as N).grad(dx.mul(k), dy.mul(k)).g.sub(0.2);
+      const n = again(17).add(again(61)).toVar();
+      if (detail) n.addAssign(mx_noise_float(p.mul(2600)).mul(0.12));
+      cloud.assign(raw.add(n.mul(raw.mul(raw.oneMinus())).mul(2.8).mul(near)).clamp(0, 1));
       if (detail) {
-        const n = mx_noise_float(p.mul(420)).mul(0.5).add(mx_noise_float(p.mul(1100)).mul(0.3)).add(mx_noise_float(p.mul(2600)).mul(0.2)).toVar();
-        const edge = raw.mul(float(1).sub(raw)).mul(4);
-        cloud.assign(raw.add(n.mul(edge).mul(0.75).mul(near)).clamp(0, 1));
         // 画像では消えている薄い雲
         const bend = mx_noise_float(p.mul(9)).mul(0.5);
-        const thin = mx_noise_float(p.mul(vec3(26, 58, 26)).add(bend.mul(6))).mul(0.55).add(n.mul(0.4)).add(mx_noise_float(p.mul(7)).mul(0.45));
-        cloud.addAssign(smoothstep(0.12, 0.85, thin).mul(0.42).mul(near.mul(0.6).add(0.4)).mul(cloud.oneMinus()));
+        const thin = mx_noise_float(p.mul(vec3(26, 58, 26)).add(bend.mul(6))).mul(0.55).add(n.mul(0.45)).add(mx_noise_float(p.mul(7)).mul(0.45));
+        cloud.addAssign(smoothstep(0.12, 0.95, thin).mul(0.42).mul(near.mul(0.6).add(0.4)).mul(cloud.oneMinus()));
       }
       cloud.assign(smoothstep(0.06, 0.95, cloud));
 
-      const [e, n] = eastNorth(p);
+      const [e, north] = eastNorth(p);
       const sunE = sun.dot(e).toVar();
-      const sunN = sun.dot(n).toVar();
+      const sunN = sun.dot(north).toVar();
       const mu = sun.dot(p).toVar();
       // 雲の影と、低い太陽に照らされた雲の立体感
       const lift = min(float(1).div(mu.abs().add(0.12)), 6).mul(0.0011);
@@ -327,6 +329,13 @@ export function createEarth(day: THREE.Texture, mask: THREE.Texture, steps: numb
         const close = vec3(1.3, 0.62, 0.24).mul(urban.mul(urban).mul(0.24).mul(block.add(0.9)).add(route.mul(urban).mul(0.09)))
           .add(vec3(1.5, 0.92, 0.46).mul(town.mul(1.5)))
           .add(vec3(1.7, 1.35, 0.92).mul(core).mul(dust.mul(1.2).add(0.8).max(0.15)).mul(1.5));
+        lamp.assign(mix(lamp, close, smoothstep(0.6, 0.12, dist)));
+      });
+      else If(night.mul(urban).greaterThan(0.02), () => {
+        // 軽い表示でも、近くの街はにじまず粒に見えるようにする
+        const grain = mx_noise_float(p.mul(5200));
+        const town = smoothstep(0.4, 0.8, grain.mul(1.05).add(urban.mul(0.8))).mul(smoothstep(0.03, 0.2, urban));
+        const close = vec3(1.3, 0.62, 0.24).mul(urban.mul(urban).mul(0.22)).add(vec3(1.6, 1.0, 0.52).mul(town.mul(1.6)));
         lamp.assign(mix(lamp, close, smoothstep(0.6, 0.12, dist)));
       });
       ground.addAssign(lamp.mul(night).mul(cloud.mul(0.85).oneMinus()));
