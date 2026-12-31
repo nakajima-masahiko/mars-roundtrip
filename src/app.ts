@@ -35,7 +35,7 @@ export class App {
         promise: this.factories[id](this.ctx)().then(async (s) => {
           s.update(0, 0);
           s.beforeRender(this.engine.camera);
-          await this.engine.compile(s.scene);
+          for (const v of s.views) await this.engine.compile(v);
           entry.ready = s;
           return s;
         }),
@@ -101,7 +101,7 @@ export class App {
         this.engine.camera.updateMatrixWorld();
       }
       scene.beforeRender(this.engine.camera);
-      this.engine.render(scene.scene, shot, this.clock);
+      this.engine.render(scene.active, shot, this.clock);
       // 次の場面を先に用意する
       if (this.manual) return this.onFrame(p, day, shot, scene);
       const next = locate(p.chapter.start + p.chapter.duration + 0.01).chapter.id;

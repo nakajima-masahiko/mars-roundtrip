@@ -53,6 +53,16 @@ export abstract class TourScene {
 
   constructor(protected readonly ctx: SceneContext) {}
 
+  /** この場面が使うすべての 3D シーン。先に用意しておくために使う */
+  get views(): THREE.Scene[] {
+    return [this.scene];
+  }
+
+  /** いま描く 3D シーン */
+  get active(): THREE.Scene {
+    return this.scene;
+  }
+
   abstract load(): Promise<void>;
   /** t は場面内の秒、day は経過日数。前のフレームの状態を使わないこと */
   abstract update(t: number, day: number): Shot;

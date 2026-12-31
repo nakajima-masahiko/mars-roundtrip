@@ -1,0 +1,141 @@
+import * as THREE from 'three/webgpu';
+import { ease, lerp, ramp, smooth, track } from '../core/math';
+import type { Plume } from '../objects/effects';
+import { environment } from '../objects/env';
+import { createFullShip, shipPlumes, type FullShip } from '../objects/fleet';
+import { createMars, type Planet } from '../objects/planet';
+import { loadValles, RELIEF } from '../objects/valles';
+import { SpaceScene } from './space';
+import type { Shot } from './types';
+
+const R = 3_389_500;
+const DEG = Math.PI / 180;
+
+/** 惑星に固定した座標で、経度と緯度の方向 */
+const dirOf = (lon: number, lat: number) => new THREE.Vector3(
+  Math.cos(lat * DEG) * Math.cos(lon * DEG), Math.sin(lat * DEG), -Math.cos(lat * DEG) * Math.sin(lon * DEG),
+);
+
+/** 場面4: 火星到着。接近、マリネリス峡谷の上空、軌道投入 */
+export class ArrivalScene extends SpaceScene {
+  private mars!: Planet;
+  private valles!: THREE.Mesh;
+  private ship!: FullShip;
+  private plumes!: { group: THREE.Group; list: Plume[] };
+  private readonly glow = new THREE.PointLight(0xbfd0ff, 0, 160, 1.6);
+
+  async load(): Promise<void> {
+    const { assets, quality, renderer } = this.ctx;
+    const [color, relief, vallesColor, vallesRelief] = await Promise.all([
+      assets.texture('mars_color'), assets.texture('mars_relief'), assets.texture('valles_color'), assets.texture('valles_relief'),
+      this.loadSky(), assets.buffer('valles_height.bin'),
+    ]);
+    this.mars = createMars({ color, relief, vallesColor, vallesRelief }, quality.atmosphereSteps);
+    this.mars.mesh.scale.setScalar(R);
+    this.planets = [this.mars];
+    this.valles = await loadValles(assets, this.mars, quality.level === 'high' ? 1 : 2);
+    this.ship = createFullShip();
+    this.plumes = shipPlumes();
+    this.ship.group.add(this.plumes.group, this.glow);
+    this.glow.position.set(0, 0, -72);
+    this.scene.add(this.mars.mesh, this.ship.group);
+    this.scene.environment = environment(renderer, {
+      sun: new THREE.Vector3(1, 0.4, 0), planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.3, planetColor: [0.46, 0.25, 0.14], sunPower: 0,
+    });
+    this.shadows(66);
+  }
+
+  private readonly camA = track([[0, 88, 34, -196], [20, 46, 22, -150]]);
+  private readonly camC = track([[41, 84, 58, 118], [60, 138, 74, 40]]);
+
+  update(t: number): Shot {
+    const s = this.shot;
+    s.near = 1;
+    s.shake = 0;
+    s.note = undefined;
+    s.bloom = 0.32;
+    this.ship.setTime(t);
+    this.valles.visible = false;
+    this.ship.group.visible = true;
+    this.readout = {};
+    const burn = smooth(t, 44, 45) * (1 - smooth(t, 57.5, 58.8));
+    const flicker = 1 + 0.05 * Math.sin(t * 47) + 0.04 * Math.sin(t * 31.3);
+    this.plumes.group.visible = burn > 0.001;
+    for (const p of this.plumes.list) {
+      p.power.value = burn * flicker * 0.5;
+      p.time.value = t;
+    }
+    this.glow.intensity = burn * 2600 * flicker;
+    s.fade = Math.max(smooth(1.6 - t, 0, 1.6), smooth(t, 19, 20) * (1 - smooth(t, 20, 21.2)), smooth(t, 40, 41) * (1 - smooth(t, 41, 42)), smooth(t, 59, 60));
+    const mesh = this.mars.mesh;
+
+    if (t < 20) {
+      // 接近。船の行く手で火星が大きくなる
+      const d = Math.exp(lerp(Math.log(2.6e8), Math.log(1.25e7), ease(ramp(t, 0, 20)) * 0.55 + ramp(t, 0, 20) * 0.45));
+      this.ship.group.position.set(0, 0, 0);
+      mesh.position.copy(new THREE.Vector3(-0.17, 0.05, 1).normalize().multiplyScalar(d));
+      mesh.rotation.set(0.25, 2.7 + t * 0.012, 0.42);
+      this.setSun(new THREE.Vector3(0.86, 0.34, -0.42));
+      this.sun.intensity = 2.5;
+      this.scene.environmentIntensity = 0.1;
+      this.sky.brightness.value = 0.85;
+      s.cut = 0;
+      s.far = 1e9;
+      this.camA(t, s.position);
+      s.target.set(-8, 4, 40);
+      s.fov = 38;
+      s.exposure = 1.2;
+      this.readout = { altitudeOf: '火星', altitudeKm: (d - R) / 1000 };
+      return s;
+    }
+
+    this.sun.intensity = 2.6;
+    if (t < 41) {
+      // 峡谷に沿って東へ
+      this.ship.group.visible = false;
+      this.valles.visible = true;
+      const u = ramp(t, 20, 41);
+      const lon = lerp(-88, -62, u), lat = lerp(-9.4, -12.2, u);
+      const alt = lerp(150_000, 82_000, ease(u));
+      const up = dirOf(lon, lat);
+      const north = new THREE.Vector3(0, 1, 0).addScaledVector(up, -up.y).normalize();
+      const east = new THREE.Vector3().crossVectors(north, up).normalize();
+      // 真上が y、進行方向（東）が +z になるように惑星を回す
+      const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(north.clone(), up.clone(), east.clone())).invert();
+      mesh.quaternion.copy(q);
+      mesh.position.set(0, -R, 0);
+      this.setSun(new THREE.Vector3(0.74, 0.36, 0.52));
+      this.sky.brightness.value = 0.2;
+      s.cut = 1;
+      s.near = 200;
+      s.far = 1.2e7;
+      s.position.set(lerp(-34_000, 30_000, u), alt, 0);
+      s.target.set(lerp(8_000, 0, u), lerp(-20_000, 0, u), 290_000);
+      s.fov = 50;
+      s.exposure = 1.12;
+      s.note = `地形の高さは${RELIEF}倍に強調表示`;
+      this.readout = { altitudeOf: '火星', altitudeKm: alt / 1000 };
+      return s;
+    }
+
+    // 軌道投入。進行方向と逆に噴く
+    const alt = lerp(330_000, 262_000, ramp(t, 41, 60));
+    mesh.position.set(0, -R - alt, 0);
+    mesh.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.6 + t * 0.011).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2, 0.6, 0.5)));
+    this.ship.group.position.set(0, 0, 0);
+    const e = lerp(42, 12, ramp(t, 41, 60)) * DEG;
+    this.setSun(new THREE.Vector3(Math.cos(e) * 0.55, Math.sin(e), Math.cos(e) * 0.83));
+    this.sun.color.setRGB(1, 0.94, 0.86);
+    this.scene.environmentIntensity = lerp(0.6, 0.14, ramp(t, 44, 60));
+    this.sky.brightness.value = lerp(0.35, 0.8, ramp(t, 44, 60));
+    s.cut = 2;
+    s.far = 3e7;
+    this.camC(t, s.position);
+    s.target.set(0, -12, -16);
+    s.fov = 44;
+    s.exposure = 1.15;
+    s.shake = 0.08 * burn;
+    this.readout = { altitudeOf: '火星', altitudeKm: alt / 1000 };
+    return s;
+  }
+}

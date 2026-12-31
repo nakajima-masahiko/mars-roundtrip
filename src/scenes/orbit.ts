@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { curve, smooth, track } from '../core/math';
 import { environment } from '../objects/env';
+import { createFullShip, type FullShip } from '../objects/fleet';
 import { createEarth, type Planet } from '../objects/planet';
-import { createShip, type Ship } from '../objects/ship';
 import { SpaceScene } from './space';
 import type { Shot } from './types';
 
@@ -13,7 +13,7 @@ const DEG = Math.PI / 180;
 /** 場面1: 地球周回軌道。夜明けから昼へ */
 export class OrbitScene extends SpaceScene {
   private earth!: Planet;
-  private ship!: Ship;
+  private ship!: FullShip;
 
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
@@ -22,7 +22,7 @@ export class OrbitScene extends SpaceScene {
     this.earth.mesh.scale.setScalar(R);
     this.earth.mesh.position.set(0, -R - ALT, 0);
     this.planets = [this.earth];
-    this.ship = createShip();
+    this.ship = createFullShip();
     this.scene.add(this.earth.mesh, this.ship.group);
     this.scene.environment = environment(renderer, {
       sun: new THREE.Vector3(0.3, 0.6, 0.7), planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.33, planetColor: [0.34, 0.46, 0.66], sunPower: 0,

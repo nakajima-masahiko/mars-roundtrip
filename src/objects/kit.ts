@@ -170,6 +170,11 @@ export class Kit {
   private parts = new Map<MatName, THREE.BufferGeometry[]>();
   private stack: THREE.Matrix4[] = [new THREE.Matrix4()];
 
+  /** いま部品を置いている座標系 */
+  get current(): THREE.Matrix4 {
+    return this.stack[this.stack.length - 1]!;
+  }
+
   add(mat: MatName, geo: THREE.BufferGeometry, place: Place = {}): this {
     const g = geo.index ? geo.toNonIndexed() : geo.clone();
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, Loop, cameraPosition, dFdx, dFdy, float, min, mix, mx_noise_float, positionWorld,
-  select, smoothstep, texture, uniform, vec2, vec3, vec4,
+  Fn, If, Loop, bool, cameraPosition, dFdx, dFdy, float, min, mix, mx_noise_float, normalGeometry, positionGeometry, positionWorld,
+  select, smoothstep, texture, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { EARTH_ATMOSPHERE, LUT_H, LUT_W, MARS_ATMOSPHERE, transmittanceLUT, type AtmosphereSpec } from './atmosphere';
 
@@ -32,6 +32,8 @@ export interface SurfaceInput {
   skyLight: N;
   /** カメラから地表までの距離（惑星半径を1とする） */
   dist: N;
+  /** 立体地形から来る法線。ないときは球の法線を使う */
+  normal?: N;
 }
 
 /**
@@ -48,13 +50,22 @@ export class Planet {
   private readonly inv = uniform(new THREE.Matrix4());
   private readonly tmp = new THREE.Matrix4();
 
+  /** ある高さ（km）と太陽の天頂角の余弦から、届く光の割合を引く */
+  private readonly sunAt: (h: N, mu: N) => N;
+  private readonly spec: AtmosphereSpec;
+  private readonly steps: number;
+  private readonly surface: PlanetOptions['surface'];
+
   constructor(opt: PlanetOptions) {
-    const { spec, steps } = opt;
+    const { spec } = opt;
+    this.spec = spec;
+    this.steps = opt.steps;
+    this.surface = opt.surface;
     const lut = transmittanceLUT(spec);
     const kmR = spec.radius;
     const top = 1 + spec.top / kmR;
 
-    const sunAt = (h: N, mu: N): N => { // 表を引く
+    this.sunAt = (h: N, mu: N): N => {
       const x = mu.sign().mul(mu.abs().sqrt()).mul(0.5).add(0.5);
       const y = h.div(spec.top).clamp(0, 1).sqrt();
       const uv = vec2(
@@ -103,62 +114,14 @@ export class Planet {
 
       const tEnd = select(hit, tg, t1).toVar();
       const span = tEnd.sub(t0).max(0).toVar();
-      // 大気が濃い場所（最接近点か地表）へ標本を寄せる
-      const mu = rd.dot(sun).toVar();
-      const phaseR = mu.mul(mu).add(1).mul(3 / (16 * PI));
-      const g = spec.mieG;
-      const phaseM = float(((1 - g * g) * 3) / (8 * PI * (2 + g * g)))
-        .mul(mu.mul(mu).add(1))
-        .div(float(1 + g * g).sub(mu.mul(2 * g)).pow(1.5));
-
-      const inscatter = vec3(0).toVar();
-      const depth = vec3(0).toVar();
-      const bR = vec3(...spec.rayleigh);
-      const bMs = vec3(...spec.mieScatter);
-      const bMe = vec3(...spec.mieExtinct);
-      const bO = vec3(...spec.ozone);
-
-      const remap = (s: N): N => select(
-        hit,
-        float(1).sub(float(1).sub(s).pow(2)),
-        // 中央に寄せる S 字
-        s.mul(2).sub(1).mul(s.mul(2).sub(1).abs().mul(0.8).add(0.2)).mul(0.5).add(0.5),
-      );
-      Loop(steps, ({ i }: N) => {
-        const s0 = remap(float(i).div(steps));
-        const s1 = remap(float(i).add(1).div(steps));
-        const seg = s1.sub(s0).mul(span).mul(kmR).toVar();
-        const p = ro.add(rd.mul(t0.add(s0.add(s1).mul(0.5).mul(span)))).toVar();
-        const r = p.length().toVar();
-        const h = r.sub(1).mul(kmR).max(0).toVar();
-        const dR = h.div(-spec.rayleighHeight).exp().toVar();
-        const dM = h.div(-spec.mieHeight).exp().toVar();
-        const dO = float(1).sub(h.sub(25).abs().div(15)).max(0);
-        const ext = bR.mul(dR).add(bMe.mul(dM)).add(bO.mul(dO)).mul(seg).toVar();
-        const T = depth.add(ext.mul(0.5)).negate().exp();
-        const light = sunAt(h, p.dot(sun).div(r)).toVar();
-        const direct = bR.mul(dR).mul(phaseR).add(bMs.mul(dM).mul(phaseM));
-        // 多重散乱のおおまかな近似
-        const multi = bR.mul(dR).add(bMs.mul(dM)).mul(0.055);
-        inscatter.addAssign(T.mul(light).mul(direct.add(multi)).mul(seg));
-        depth.addAssign(ext);
-      });
+      const { inscatter, depth } = this.integrate(ro, rd, sun, t0, span, hit);
 
       const T = depth.negate().exp().toVar();
       const col = inscatter.mul(this.sunIntensity).toVar();
       const alpha = float(1).sub(T.dot(vec3(0.3, 0.5, 0.2))).toVar();
 
       If(hit, () => {
-        const muS = q.dot(sun);
-        const sunLight = sunAt(float(0.01), muS).mul(this.sunIntensity).toVar();
-        const skyLight = smoothstep(-0.12, 0.5, muS).mul(this.sunIntensity).mul(0.06).mul(
-          bR.div(spec.rayleigh[2]).mul(spec.rayleigh[2] > 1e-3 ? 1 : 0).add(bMs.div(spec.mieScatter[0]).mul(0.35)),
-        );
-        const s = opt.surface({
-          p: q, uv, dx: gx, dy: gy, sun, view: rd.negate(), sunLight, sunAt: (h, m) => sunAt(h, m).mul(this.sunIntensity),
-          skyLight, dist: tg,
-        });
-        col.addAssign(s.mul(T));
+        col.addAssign(this.shadeGround(q, uv, gx, gy, sun, rd, tg).mul(T));
         alpha.assign(1);
       });
       return vec4(col, alpha);
@@ -168,6 +131,90 @@ export class Planet {
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(top * 1.004, 96, 48), mat);
     this.mesh.renderOrder = -10;
     this.mesh.frustumCulled = false;
+  }
+
+  /** 視線に沿って大気の散乱と減衰を積分する */
+  private integrate(ro: N, rd: N, sun: N, t0: N, span: N, hit: N): { inscatter: N; depth: N } {
+    const { spec, steps, sunAt } = this;
+    const kmR = spec.radius;
+    // 大気が濃い場所（最接近点か地表）へ標本を寄せる
+    const mu = rd.dot(sun).toVar();
+    const phaseR = mu.mul(mu).add(1).mul(3 / (16 * PI));
+    const g = spec.mieG;
+    const phaseM = float(((1 - g * g) * 3) / (8 * PI * (2 + g * g)))
+      .mul(mu.mul(mu).add(1))
+      .div(float(1 + g * g).sub(mu.mul(2 * g)).pow(1.5));
+
+    const inscatter = vec3(0).toVar();
+    const depth = vec3(0).toVar();
+    const bR = vec3(...spec.rayleigh);
+    const bMs = vec3(...spec.mieScatter);
+    const bMe = vec3(...spec.mieExtinct);
+    const bO = vec3(...spec.ozone);
+
+    const remap = (s: N): N => select(
+      hit,
+      float(1).sub(float(1).sub(s).pow(2)),
+      // 中央に寄せる S 字
+      s.mul(2).sub(1).mul(s.mul(2).sub(1).abs().mul(0.8).add(0.2)).mul(0.5).add(0.5),
+    );
+    Loop(steps, ({ i }: N) => {
+      const s0 = remap(float(i).div(steps));
+      const s1 = remap(float(i).add(1).div(steps));
+      const seg = s1.sub(s0).mul(span).mul(kmR).toVar();
+      const p = ro.add(rd.mul(t0.add(s0.add(s1).mul(0.5).mul(span)))).toVar();
+      const r = p.length().toVar();
+      const h = r.sub(1).mul(kmR).max(0).toVar();
+      const dR = h.div(-spec.rayleighHeight).exp().toVar();
+      const dM = h.div(-spec.mieHeight).exp().toVar();
+      const dO = float(1).sub(h.sub(25).abs().div(15)).max(0);
+      const ext = bR.mul(dR).add(bMe.mul(dM)).add(bO.mul(dO)).mul(seg).toVar();
+      const T = depth.add(ext.mul(0.5)).negate().exp();
+      const light = sunAt(h, p.dot(sun).div(r)).toVar();
+      const direct = bR.mul(dR).mul(phaseR).add(bMs.mul(dM).mul(phaseM));
+      // 多重散乱のおおまかな近似
+      const multi = bR.mul(dR).add(bMs.mul(dM)).mul(0.055);
+      inscatter.addAssign(T.mul(light).mul(direct.add(multi)).mul(seg));
+      depth.addAssign(ext);
+    });
+    return { inscatter, depth };
+  }
+
+  private shadeGround(q: N, uv: N, dx: N, dy: N, sun: N, rd: N, dist: N, normal?: N): N {
+    const { spec, sunAt } = this;
+    const muS = q.dot(sun);
+    const sunLight = sunAt(float(0.01), muS).mul(this.sunIntensity).toVar();
+    const air = spec.rayleigh.map((r, i) => (spec.rayleigh[2] > 1e-3 ? r / spec.rayleigh[2] : 0) + (spec.mieScatter[i]! / spec.mieScatter[0]) * 0.35) as [number, number, number];
+    const skyLight = smoothstep(-0.12, 0.5, muS).mul(this.sunIntensity).mul(0.06).mul(vec3(...air));
+    return this.surface({
+      p: q, uv, dx, dy, sun, view: rd.negate(), sunLight, sunAt: (h, m) => sunAt(h, m).mul(this.sunIntensity), skyLight, dist, normal,
+    });
+  }
+
+  /**
+   * 標高データから作った立体地形用の材質。色と大気のかすみを惑星本体とそろえる。
+   * 頂点の位置は、惑星の中心を原点、半径を1とする座標で与えること。
+   */
+  terrainMaterial(origin: THREE.Vector3): THREE.NodeMaterial {
+    const mat = new THREE.NodeMaterial();
+    const local: N = varying((positionGeometry as N).add(vec3(origin.x, origin.y, origin.z)), 'vTerrain');
+    const nrm: N = varying(normalGeometry, 'vTerrainNormal');
+    mat.fragmentNode = Fn(() => {
+      const ro: N = this.camLocal;
+      const d: N = local.sub(ro).toVar();
+      const dist: N = d.length().toVar();
+      const rd: N = d.div(dist).toVar();
+      const q: N = local.normalize().toVar();
+      const uv: N = vec2(q.z.negate().atan(q.x).div(2 * PI).add(0.5), q.y.asin().div(PI).add(0.5)).toVar();
+      const gx: N = dFdx(uv).toVar(), gy: N = dFdy(uv).toVar();
+      const b: N = ro.dot(rd);
+      const top = 1 + this.spec.top / this.spec.radius;
+      const t0: N = b.negate().sub(b.mul(b).sub(ro.dot(ro)).add(top * top).max(0).sqrt()).max(0).toVar();
+      const { inscatter, depth } = this.integrate(ro, rd, this.sunLocal, t0, dist.sub(t0).max(0), bool(true));
+      const s: N = this.shadeGround(q, uv, gx, gy, this.sunLocal, rd, dist, nrm.normalize());
+      return vec4(inscatter.mul(this.sunIntensity).add(s.mul(depth.negate().exp())), 1);
+    })();
+    return mat;
   }
 
   /** 描画の直前に呼ぶ。mesh の位置、向き、大きさを決めた後に使うこと */
@@ -262,7 +309,7 @@ export function createMars(maps: MarsMaps, steps: number): Planet {
   const planet: Planet = new Planet({
     spec: MARS_ATMOSPHERE,
     steps,
-    surface: ({ p, uv, dx, dy, sun, sunLight, skyLight, dist }) => {
+    surface: ({ p, uv, dx, dy, sun, sunLight, skyLight, dist, normal }) => {
       const tex = (t: THREE.Texture, at: N, k: N = 1) => (texture(t, at) as N).grad(dx.mul(k), dy.mul(k));
       const col = tex(maps.color, uv).rgb.toVar();
       const slope = tex(maps.relief, uv).rg.sub(0.5).mul(2 / 6).toVar();
@@ -285,7 +332,8 @@ export function createMars(maps: MarsMaps, steps: number): Planet {
 
       const [e, n] = eastNorth(p);
       const mu = sun.dot(p).toVar();
-      const nrm = p.sub(e.mul(slope.x.mul(2.4))).sub(n.mul(slope.y.mul(2.4))).normalize();
+      const k = normal ? 1.1 : 2.4;
+      const nrm = (normal ?? p).sub(e.mul(slope.x.mul(k))).sub(n.mul(slope.y.mul(k))).normalize();
       const nl = nrm.dot(sun).max(0).mul(smoothstep(-0.03, 0.06, mu));
       // 暗部が沈みすぎないように整える
       const l = luma(col);
