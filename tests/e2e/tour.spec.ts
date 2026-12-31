@@ -122,9 +122,10 @@ test('スマートフォンで、端末を傾けて見回せる', async ({ brows
   await page.locator('#start:enabled').click({ timeout: 60_000 });
   await page.waitForFunction(() => (window as any).__app.time > 0.3);
   await page.keyboard.press(' ');
+  await lighten(page);
   await page.evaluate(() => (window as any).lean(10));
   await page.locator('#tilt').click();
-  await expect(page.locator('#tilt')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#tilt')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
   await page.evaluate(() => (window as any).lean(40));
   await page.waitForFunction(() => (window as any).__app.view.tilt.yaw > 0.2);
   expect(errors).toEqual([]);

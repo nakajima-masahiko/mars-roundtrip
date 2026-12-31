@@ -140,6 +140,8 @@ export class Stroll {
     const ride = el('div', 'ride');
     ride.append(this.seat, this.off, this.pedals());
     this.panel.append(top, row, pad, hop, ride, this.note);
+    this.note.setAttribute('role', 'status');
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) this.walk.bob = 0;
     this.panel.hidden = true;
     document.body.append(this.panel);
   }

@@ -37,6 +37,8 @@ export class Walk {
   indoors = false;
   /** 基地の談話室の中にいるか */
   room = false;
+  /** 歩くときの頭の上下（m）。動きを減らす設定では 0 */
+  bob = 0.035;
   /** 場所や時刻を移った直後の暗さ */
   dim = 1;
   clock = 0;
@@ -106,7 +108,7 @@ export class Walk {
 
   get eye(): number {
     const h = this.ground?.height(this.x, this.z) ?? 0;
-    return h + EYE + this.lift + 0.035 * Math.abs(Math.sin(this.stride));
+    return h + EYE + this.lift + this.bob * Math.abs(Math.sin(this.stride));
   }
 
   step(dt: number): void {
