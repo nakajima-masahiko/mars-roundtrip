@@ -10,6 +10,13 @@ function watch(page: Page): string[] {
   return errors;
 }
 
+/** 操作だけを確かめる試験では、画素を減らして、遅い機械でも動きが進むようにする */
+const lighten = (page: Page) => page.evaluate(() => {
+  const app = (window as any).__app;
+  app.engine.ratio = 0.3;
+  app.resize();
+});
+
 /** 各場面の代表的な時刻。暗転していないところを選ぶ */
 const SCENES: [string, number[]][] = [
   ['地球周回軌道', [40]],
@@ -131,6 +138,7 @@ test('火星の基地を歩いて、旅に戻れる', async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 320 });
   await page.goto(`${BASE}&t=300`);
   await page.waitForFunction(() => (window as any).__app?.time > 300.1, null, { timeout: 60_000 });
+  await lighten(page);
   await page.keyboard.press(' ');
   await page.locator('#now').click();
   await page.locator('#walk').click();
@@ -138,17 +146,34 @@ test('火星の基地を歩いて、旅に戻れる', async ({ page }) => {
   const at = () => page.evaluate(() => { const w = (window as any).__app.walk; return { x: w.x, z: w.z, free: !w.ground.solid(w.x, w.z) }; });
   const from = await at();
   await page.keyboard.down('w');
-  await expect.poll(async () => { const p = await at(); return Math.hypot(p.x - from.x, p.z - from.z); }, { timeout: 20_000 }).toBeGreaterThan(1);
+  await expect.poll(async () => { const p = await at(); return Math.hypot(p.x - from.x, p.z - from.z); }, { timeout: 45_000 }).toBeGreaterThan(1);
   await page.keyboard.up('w');
   // どの場所に移っても、動ける位置に立つ
   for (const name of ['温室の中', '談話室', '氷の櫓', 'アンテナ', '着陸船', '基地の前']) {
     await page.locator('#spots button', { hasText: name }).click();
     expect((await at()).free, name).toBe(true);
   }
+  await page.locator('#leave').click();
+  await expect(page.locator('#stroll')).toBeHidden();
+  await expect(page.locator('#play')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('探査車を運転し、無人ヘリコプターを飛ばせる', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = watch(page);
+  await page.setViewportSize({ width: 640, height: 320 });
+  await page.goto(`${BASE}&t=300`);
+  await page.waitForFunction(() => (window as any).__app?.time > 300.1, null, { timeout: 60_000 });
+  await lighten(page);
+  await page.keyboard.press(' ');
+  await page.locator('#visit').click();
+  await page.waitForFunction(() => (window as any).__app.walk, null, { timeout: 60_000 });
+  const at = () => page.evaluate(() => { const w = (window as any).__app.walk; return { free: !w.ground.solid(w.x, w.z) }; });
   // 探査車に乗って走り、降りる
   await page.locator('#board').click();
   await page.keyboard.down('w');
-  await expect.poll(() => page.evaluate(() => (window as any).__app.walk.rover.speed), { timeout: 20_000 }).toBeGreaterThan(1);
+  await expect.poll(() => page.evaluate(() => (window as any).__app.walk.rover.speed), { timeout: 45_000 }).toBeGreaterThan(1);
   await page.keyboard.up('w');
   await page.locator('#ride button', { hasText: '運転席から見る' }).click();
   await page.locator('#ride button', { hasText: '降りる' }).click();
@@ -158,7 +183,7 @@ test('火星の基地を歩いて、旅に戻れる', async ({ page }) => {
   await page.locator('#fly').click();
   const height = await page.evaluate(() => (window as any).__app.walk.drone.up);
   await page.keyboard.down(' ');
-  await expect.poll(() => page.evaluate(() => (window as any).__app.walk.drone.up), { timeout: 20_000 }).toBeGreaterThan(height + 1);
+  await expect.poll(() => page.evaluate(() => (window as any).__app.walk.drone.up), { timeout: 45_000 }).toBeGreaterThan(height + 1);
   await page.keyboard.up(' ');
   await page.locator('#ride button', { hasText: '終える' }).click();
   expect((await at()).free).toBe(true);
@@ -169,11 +194,12 @@ test('火星の基地を歩いて、旅に戻れる', async ({ page }) => {
 });
 
 test('船の居住区を歩いて、旅に戻れる', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const errors = watch(page);
   await page.setViewportSize({ width: 640, height: 320 });
   await page.goto(`${BASE}&t=135`);
   await page.waitForFunction(() => (window as any).__app?.time > 135.1, null, { timeout: 60_000 });
+  await lighten(page);
   await page.keyboard.press(' ');
   await page.locator('#visit').click();
   await page.waitForFunction(() => (window as any).__app.walk, null, { timeout: 60_000 });
@@ -183,14 +209,31 @@ test('船の居住区を歩いて、旅に戻れる', async ({ page }) => {
   }
   await page.locator('#leave').click();
   await expect(page.locator('#play')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('重さのない船内と、船の外を漂える', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = watch(page);
+  await page.setViewportSize({ width: 640, height: 320 });
+  await page.goto(`${BASE}&t=86`);
+  await page.waitForFunction(() => (window as any).__app?.time > 86.1, null, { timeout: 60_000 });
+  await lighten(page);
+  await page.keyboard.press(' ');
   // 重さのない通路では、押した向きへ流れる
   await page.locator('#now').click();
   await page.locator('#floatship').click();
   await page.waitForFunction(() => (window as any).__app.walk?.site === 'departure', null, { timeout: 60_000 });
   const z = await page.evaluate(() => (window as any).__app.walk.z);
   await page.keyboard.down('w');
-  await expect.poll(() => page.evaluate(() => (window as any).__app.walk.z), { timeout: 20_000 }).toBeGreaterThan(z + 0.3);
+  await expect.poll(() => page.evaluate(() => (window as any).__app.walk.z), { timeout: 45_000 }).toBeGreaterThan(z + 0.3);
   await page.keyboard.up('w');
+  await page.locator('#leave').click();
+  // 船の外を飛ぶ
+  await page.locator('#now').click();
+  await page.locator('#evaship').click();
+  await page.waitForFunction(() => (window as any).__app.walk?.site === 'eva', null, { timeout: 60_000 });
+  await page.locator('#spots .eva', { hasText: '回る輪' }).click();
   await page.locator('#leave').click();
   await expect(page.locator('#play')).toBeVisible();
   expect(errors).toEqual([]);

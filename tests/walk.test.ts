@@ -115,4 +115,18 @@ describe('基地を歩く', () => {
       expect(w.z).toBeLessThanOrEqual(2.9);
     }
   });
+
+  it('船の外を飛んでも、船体にはめり込まない', () => {
+    const w = new Walk();
+    w.site = 'eva';
+    w.clear = (x, y, z) => Math.hypot(x, y, z) - 10;
+    w.place(0.5, 40, 0);
+    w.input.y = 1;
+    for (let i = 0; i < 900; i++) {
+      w.step(1 / 60);
+      expect(Math.hypot(w.x, w.y, w.z)).toBeGreaterThan(9.7);
+    }
+    // 表面に沿って、向こう側へ抜けていく
+    expect(w.z).toBeLessThan(0);
+  });
 });

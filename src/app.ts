@@ -122,7 +122,7 @@ export class App {
 
   /** 歩く人の目から見た基地を描く */
   private stroll(w: Walk, dt: number): void {
-    const scene = this.scenes.get(w.site)?.ready as StayScene | CruiseScene | DepartureScene | undefined;
+    const scene = this.scenes.get(w.site === 'eva' ? 'cruise' : w.site)?.ready as StayScene | CruiseScene | DepartureScene | undefined;
     if (!scene) return;
     const { camera } = this.engine;
     w.lean = this.view.tilt.yaw;

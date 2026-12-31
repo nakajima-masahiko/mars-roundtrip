@@ -54,6 +54,7 @@ export class UI {
     $('visit').innerHTML = `${ICON.visit}<span></span>`;
     $('visit').addEventListener('click', () => void this.goWalking(this.near));
     $('floatship').addEventListener('click', () => void this.goWalking('departure'));
+    $('evaship').addEventListener('click', () => void this.goWalking('eva'));
     $('walkship').addEventListener('click', () => void this.goWalking('cruise'));
     $('tilt').addEventListener('click', () => void this.tilt());
     this.segments = CHAPTERS.map((c) => {

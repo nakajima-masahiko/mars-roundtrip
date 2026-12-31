@@ -29,7 +29,7 @@ export class Walk {
   /** 端末の傾きで向いている分。進む向きに足す */
   lean = 0;
   /** 歩いている場面 */
-  site: 'stay' | 'cruise' | 'departure' = 'stay';
+  site: 'stay' | 'cruise' | 'departure' | 'eva' = 'stay';
   /** 重さのない所での、高さと上下の速さ */
   y = 0;
   private rise = 0;
@@ -115,6 +115,7 @@ export class Walk {
     if (this.seat) return this.ride(dt);
     this.yaw += this.input.turn * dt * 1.6;
     if (this.site === 'departure') return this.drift(dt);
+    if (this.site === 'eva') return this.soar(dt);
     const n = Math.max(1, Math.hypot(this.input.x, this.input.y));
     const speed = this.indoors ? (this.site === 'cruise' ? 1.8 : 1.1) : this.input.run ? 5.6 : 2.6;
     const a = this.yaw + this.lean, right = (this.input.x / n) * speed, ahead = (this.input.y / n) * speed;
@@ -166,6 +167,33 @@ export class Walk {
       this.vz += dz * f;
     }
   }
+
+  /** 船の外を、背中の噴射で飛ぶ。clear は船体までのすき間（m） */
+  private soar(dt: number): void {
+    const a = this.yaw + this.lean, flat = Math.cos(this.pitch) * this.input.y;
+    const top = 15, k = 1 - Math.exp(-dt * (Math.hypot(this.input.x, this.input.y, this.input.lift) > 0.05 ? 0.9 : 0.5));
+    this.vx += ((Math.cos(a) * this.input.x - Math.sin(a) * flat) * top - this.vx) * k;
+    this.vz += ((-Math.sin(a) * this.input.x - Math.cos(a) * flat) * top - this.vz) * k;
+    this.rise += ((Math.sin(this.pitch) * this.input.y + this.input.lift) * top - this.rise) * k;
+    this.x += this.vx * dt;
+    this.y += this.rise * dt;
+    this.z += this.vz * dt;
+    // 船体に近づきすぎたら、表面に沿って押し戻す
+    const gap = this.clear(this.x, this.y, this.z);
+    if (gap < 0) {
+      const e = 0.05, nx = (this.clear(this.x + e, this.y, this.z) - gap) / e, ny = (this.clear(this.x, this.y + e, this.z) - gap) / e, nz = (this.clear(this.x, this.y, this.z + e) - gap) / e;
+      const l = Math.hypot(nx, ny, nz) || 1, into = Math.min(0, (this.vx * nx + this.rise * ny + this.vz * nz) / l);
+      this.x -= (nx / l) * gap;
+      this.y -= (ny / l) * gap;
+      this.z -= (nz / l) * gap;
+      this.vx -= (nx / l) * into;
+      this.rise -= (ny / l) * into;
+      this.vz -= (nz / l) * into;
+    }
+  }
+
+  /** 船体の近くと、遠くへ行きすぎる所で負になる距離 */
+  clear: (x: number, y: number, z: number) => number = () => 1;
 
   private ride(dt: number): void {
     const { input: i, ground: g } = this, r = this[this.craft];
