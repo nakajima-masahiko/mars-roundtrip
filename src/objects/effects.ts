@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, float, instancedBufferAttribute, mix,
-  mx_noise_float, normalWorld, positionGeometry, positionLocal, positionWorld, screenSize, smoothstep, uniform, uv, varying, vec3, vec4,
+  mx_noise_float, normalWorld, positionGeometry, positionLocal, positionWorld, screenSize, smoothstep, uniform, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { rng } from '../core/math';
 
@@ -103,6 +103,10 @@ export interface DustSpec {
   count: number;
   seed: number;
   color: [number, number, number];
+  /** 横へ引き伸ばす倍率。風で流れる砂の筋に使う */
+  stretch?: number;
+  /** 時刻を別の粒子と共用するとき */
+  clock?: N;
   opacity: number;
   /** 粒子の位置（m）、大きさ、濃さを、番号ごとの乱数と時刻から決める */
   motion: (rand: N, time: N) => { position: N; size: N; alpha: N };
@@ -116,10 +120,11 @@ export interface DustSpec {
 /** 柔らかい粒子の集まり。位置は時刻だけで決まるので、どこへ移動しても同じ絵になる */
 export class Particles {
   readonly mesh: THREE.Mesh;
-  readonly time: N = uniform(0);
+  readonly time: N;
   readonly gain: N = uniform(1);
 
   constructor(s: DustSpec) {
+    this.time = s.clock ?? uniform(0);
     const r = rng(s.seed);
     const rand = new Float32Array(s.count * 4);
     for (let i = 0; i < rand.length; i++) rand[i] = r();
@@ -145,7 +150,7 @@ export class Particles {
       const v: N = (cameraViewMatrix as N).mul(vec4(m.position, 1)).toVar();
       // カメラの目前にある粒子は消して、画面が埋まるのを防ぐ
       alpha.mulAssign(smoothstep(m.size.mul(0.4), m.size.mul(1.6), v.z.negate()));
-      v.xy.addAssign((positionGeometry as N).xy.mul(m.size));
+      v.xy.addAssign((positionGeometry as N).xy.mul(m.size).mul(vec2(s.stretch ?? 1, 1)));
       return (cameraProjectionMatrix as N).mul(v);
     })();
     mat.fragmentNode = Fn(() => {
