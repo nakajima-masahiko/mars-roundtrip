@@ -1,5 +1,6 @@
 import './style.css';
 import type { App } from '../app';
+import { phrases } from './phrase';
 import { CHAPTERS, DURATION, captionAt, locate, type TourPoint } from '../core/tour';
 import { telemetry } from '../orbit/mission';
 import type { Shot, TourScene } from '../scenes/types';
@@ -318,7 +319,7 @@ export class UI {
       this.caption = cap;
       const el = $('caption');
       el.classList.toggle('on', cap !== '');
-      if (cap) el.textContent = cap;
+      if (cap) el.textContent = phrases(cap);
     }
     const note = shot?.note ?? '';
     $('note').hidden = !note || quiet;
