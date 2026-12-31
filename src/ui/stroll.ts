@@ -208,6 +208,9 @@ export class Stroll {
   }
 
   private board(craft: 'rover' | 'drone'): void {
+    if (this.walk.site !== 'stay') return;
+    // 最初の1こまを描く前なら、車はまだ置かれていない
+    if (!Number.isFinite(this.walk.rover.x)) return;
     this.since = this.walk.clock;
     this.walk.ground = this.outside;
     this.walk.board('chase', craft);
