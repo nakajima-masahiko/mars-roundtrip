@@ -98,3 +98,28 @@ test('出発、一時停止、場面の移動、音の切り替えができる',
   await expect(page.locator('#sound')).toHaveAttribute('aria-pressed', 'true');
   expect(errors).toEqual([]);
 });
+
+test('スマートフォンで、端末を傾けて見回せる', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const errors = watch(page);
+  // iPhone と同じように、許可を求める形にする
+  await page.addInitScript(() => {
+    (DeviceOrientationEvent as any).requestPermission = async () => 'granted';
+    (window as any).lean = (alpha: number) => {
+      clearInterval((window as any).leaning);
+      (window as any).leaning = setInterval(() => dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha, beta: 60, gamma: 0 })), 40);
+    };
+  });
+  await page.goto(BASE);
+  await page.locator('#start:enabled').click({ timeout: 60_000 });
+  await page.waitForFunction(() => (window as any).__app.time > 0.3);
+  await page.keyboard.press(' ');
+  await page.evaluate(() => (window as any).lean(10));
+  await page.locator('#tilt').click();
+  await expect(page.locator('#tilt')).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => (window as any).lean(40));
+  await page.waitForFunction(() => (window as any).__app.view.tilt.yaw > 0.2);
+  expect(errors).toEqual([]);
+  await context.close();
+});
