@@ -1,0 +1,151 @@
+import * as THREE from 'three/webgpu';
+import { positionLocal, smoothstep, vec4 } from 'three/tsl';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+export interface CrewLook {
+  suit: number;
+  trim: number;
+  skin: number;
+  hair: number;
+  /** 結んだ長い髪 */
+  long?: boolean;
+}
+
+export interface Crew {
+  group: THREE.Group;
+  walk(phase: number, amount: number): void;
+  /** 腰かけて、手を前の机に置く */
+  sit(t: number): void;
+  /** 立って、前の棚へ手を伸ばす */
+  tend(t: number): void;
+}
+
+/** 色を頂点に持たせ、1つの材質で描けるようにする */
+class Part {
+  private list: THREE.BufferGeometry[] = [];
+  add(color: number, geo: THREE.BufferGeometry, at: [number, number, number] = [0, 0, 0], scale: [number, number, number] = [1, 1, 1], rot: [number, number, number] = [0, 0, 0]): this {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    g.deleteAttribute('uv');
+    g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...scale)));
+    const c = new THREE.Color(color);
+    const a = new Float32Array(g.getAttribute('position').count * 3);
+    for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i);
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    this.list.push(g);
+    return this;
+  }
+  build(mat: THREE.Material): THREE.Mesh {
+    return new THREE.Mesh(mergeGeometries(this.list, false)!, mat);
+  }
+}
+
+const lathe = (pts: [number, number][], seg = 24) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+const ball = (r: number) => new THREE.SphereGeometry(r, 24, 18);
+
+let shadow: THREE.NodeMaterial | undefined;
+/** 足元のぼんやりした影 */
+function blob(): THREE.Mesh {
+  if (!shadow) {
+    shadow = new THREE.NodeMaterial();
+    shadow.transparent = true;
+    shadow.depthWrite = false;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    shadow.fragmentNode = vec4(0, 0, 0, (smoothstep(0.42, 0, (positionLocal as any).xz.length()) as any).pow(1.4).mul(0.62));
+  }
+  const g = new THREE.CircleGeometry(0.42, 28);
+  g.rotateX(-Math.PI / 2);
+  const m = new THREE.Mesh(g, shadow);
+  m.position.y = 0.022;
+  return m;
+}
+
+let shared: THREE.MeshStandardNodeMaterial | undefined;
+
+/** 船内服の乗員。身長約1.72 m、正面は +z、足元が原点 */
+export function createCrew(look: CrewLook): Crew {
+  const mat = shared ??= new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.86 });
+  const { suit, trim, skin, hair } = look;
+  const group = new THREE.Group();
+  const hips = new THREE.Group();
+  group.add(hips, blob());
+  const SHOE = 0xd8d4ca;
+
+  const torso = new Part();
+  torso.add(suit, lathe([[0.001, 0.84], [0.13, 0.85], [0.158, 0.92], [0.142, 1.03], [0.15, 1.14], [0.176, 1.27], [0.17, 1.36], [0.115, 1.425], [0.062, 1.45], [0.001, 1.455]]), [0, 0, 0], [1.06, 1, 0.7]);
+  torso.add(trim, lathe([[0.15, 1.012], [0.151, 1.016], [0.151, 1.048], [0.15, 1.052]]), [0, 0, 0], [1.07, 1, 0.73]);
+  torso.add(trim, lathe([[0.06, 1.425], [0.072, 1.43], [0.066, 1.468], [0.055, 1.47]]), [0, 0, 0], [1, 1, 0.95]);
+  // 背中の切り替え
+  torso.add(trim, new RoundedBoxGeometry(0.24, 0.035, 0.02, 2, 0.008), [0, 1.33, -0.118]);
+  torso.add(skin, lathe([[0.05, 1.42], [0.047, 1.5], [0.055, 1.56], [0.001, 1.57]]), [0, 0, -0.004]);
+  hips.add(torso.build(mat));
+
+  const head = new Part();
+  head.add(skin, ball(0.1), [0, 0.1, 0.008], [0.8, 1.13, 0.95]);
+  head.add(skin, ball(0.062), [0, 0.035, 0.028], [0.86, 0.8, 0.9]);
+  head.add(skin, ball(0.017), [0, 0.092, 0.104], [0.7, 1.1, 0.9]);
+  for (const s of [-1, 1]) head.add(skin, ball(0.026), [s * 0.08, 0.09, -0.002], [0.4, 1, 0.7]);
+  head.add(hair, new THREE.SphereGeometry(0.111, 26, 18, 0, Math.PI * 2, 0, Math.PI * 0.56), [0, 0.112, -0.013], [0.84, 1.12, 0.98], [-0.42, 0, 0]);
+  if (look.long) {
+    head.add(hair, ball(0.05), [0, 0.13, -0.125], [0.9, 1, 0.8]);
+    head.add(hair, lathe([[0.001, -0.2], [0.02, -0.17], [0.036, -0.06], [0.03, 0.03], [0.001, 0.05]], 16), [0, 0.1, -0.142], [1, 1, 0.7], [0.12, 0, 0]);
+  }
+  const neck = new THREE.Group();
+  neck.position.y = 1.52;
+  neck.add(head.build(mat));
+  hips.add(neck);
+
+  const limb = (x: number, y: number, len: number, upper: Part, lower: Part): [THREE.Group, THREE.Group] => {
+    const a = new THREE.Group(), b = new THREE.Group();
+    a.position.set(x, y, 0);
+    b.position.y = -len;
+    a.add(upper.build(mat), b);
+    b.add(lower.build(mat));
+    hips.add(a);
+    return [a, b];
+  };
+  const legs = [-1, 1].map((s) => limb(s * 0.082, 0.89, 0.42,
+    new Part().add(suit, lathe([[0.001, -0.45], [0.055, -0.44], [0.062, -0.36], [0.082, -0.14], [0.086, 0], [0.06, 0.07], [0.001, 0.09]])),
+    new Part()
+      .add(suit, lathe([[0.001, -0.385], [0.05, -0.38], [0.052, -0.3], [0.064, -0.14], [0.06, -0.01], [0.045, 0.045], [0.001, 0.06]]))
+      .add(SHOE, new RoundedBoxGeometry(0.092, 0.075, 0.25, 3, 0.034), [0, -0.43, 0.04])
+      .add(trim, new RoundedBoxGeometry(0.098, 0.022, 0.258, 2, 0.01), [0, -0.46, 0.04])));
+  const arms = [-1, 1].map((s) => limb(s * 0.19, 1.36, 0.27,
+    new Part().add(suit, lathe([[0.001, -0.29], [0.042, -0.28], [0.048, -0.16], [0.058, -0.02], [0.044, 0.045], [0.001, 0.06]])).add(trim, lathe([[0.052, -0.14], [0.0535, -0.135], [0.055, -0.1], [0.054, -0.095]])),
+    new Part()
+      .add(suit, lathe([[0.001, -0.225], [0.034, -0.22], [0.042, -0.1], [0.044, 0], [0.034, 0.035], [0.001, 0.045]]))
+      .add(skin, ball(0.04), [0, -0.275, 0.006], [0.55, 1.35, 0.95])
+      .add(skin, ball(0.014), [-s * 0.018, -0.262, 0.036], [0.9, 2, 0.9], [-0.4, 0, 0])));
+
+  const set = (i: number, hip: number, knee: number, shoulder: number, elbow: number, out = 0.09) => {
+    legs[i]![0].rotation.set(hip, 0, 0);
+    legs[i]![1].rotation.set(knee, 0, 0);
+    arms[i]![0].rotation.set(shoulder, 0, (i ? 1 : -1) * out);
+    arms[i]![1].rotation.set(elbow, 0, 0);
+  };
+  return {
+    group,
+    walk(p, m) {
+      for (const i of [0, 1]) {
+        const s = Math.sin(p + i * Math.PI);
+        set(i, -s * 0.44 * m, Math.max(0, Math.sin(p + i * Math.PI - 1.2)) * 0.8 * m + 0.04, s * 0.36 * m, -0.22 - 0.2 * m);
+      }
+      hips.position.set(0, -0.02 * m * (1 - Math.cos(p * 2)) * 0.5, 0);
+      hips.rotation.set(0.03 * m, Math.sin(p) * 0.06 * m, 0);
+      neck.rotation.set(0, -Math.sin(p) * 0.06 * m, 0);
+    },
+    sit(t) {
+      hips.position.set(0, -0.37, 0);
+      hips.rotation.set(0.1, 0, 0);
+      for (const i of [0, 1]) set(i, -1.55, 1.4, -0.62 + 0.02 * Math.sin(t * 5 + i * 2), -1.02 + 0.03 * Math.sin(t * 7.3 + i * 1.7), 0.06);
+      neck.rotation.set(0.08 + 0.03 * Math.sin(t * 0.7), 0.1 * Math.sin(t * 0.43), 0);
+    },
+    tend(t) {
+      hips.position.set(0, -0.01, 0);
+      hips.rotation.set(0.14 + 0.02 * Math.sin(t * 0.8), 0.06 * Math.sin(t * 0.5), 0);
+      set(0, -0.02, 0.06, -0.78 + 0.1 * Math.sin(t * 1.1), -0.62 + 0.12 * Math.sin(t * 1.7), 0.05);
+      set(1, -0.1, 0.05, -0.62 + 0.08 * Math.sin(t * 0.9 + 1), -0.85 + 0.1 * Math.sin(t * 1.4 + 2), 0.05);
+      neck.rotation.set(0.3, 0.12 * Math.sin(t * 0.5), 0);
+    },
+  };
+}
