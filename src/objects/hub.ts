@@ -226,6 +226,11 @@ export class Hub {
     return power;
   }
 
+  /** 乗員の体の中ほどの位置 */
+  get people(): [number, number, number][] {
+    return this.crew.map(({ pivot: { position: p } }) => [p.x, p.z, p.y]);
+  }
+
   /** t は、この部屋の場面が始まってからの秒数 */
   setTime(t: number): void {
     this.time.value = t;

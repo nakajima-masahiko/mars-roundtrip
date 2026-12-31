@@ -19,7 +19,7 @@ const lazy = (get: () => Promise<SceneClass>) => (ctx: SceneContext) => async ()
 };
 
 /** 歩くあいだの音に使う、もとの場面の時刻と長さ */
-const CALM = { stay: [285, 44], cruise: [131, 13] } as const;
+const CALM = { stay: [285, 44], cruise: [131, 13], departure: [83, 6] } as const;
 /** 開始前の画面の背景に使う時刻 */
 const INTRO_TIME = 50;
 

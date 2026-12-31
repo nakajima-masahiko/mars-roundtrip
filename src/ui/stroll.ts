@@ -1,6 +1,7 @@
 import type { App } from '../app';
 import { Walk, type Ground, type Hour } from '../core/walk';
 import type { CruiseScene } from '../scenes/cruise';
+import type { DepartureScene } from '../scenes/departure';
 import type { StayScene } from '../scenes/stay';
 import { phrases } from './phrase';
 
@@ -57,6 +58,17 @@ const ABOARD: typeof NOTES = [
   [15.9, -2.28, 3, '走る場所。体の力が落ちないように、毎日2時間ほど体を動かします。'],
   [-7, 0, 5.5, '回る居住区。輪が回る勢いで、火星と同じ0.38倍の重さがかかります。床は、輪の内側に沿って弧を描いています。'],
 ];
+/** 船の芯の、重さのない通路。z の先に丸窓がある */
+const HUB: readonly Spot[] = [
+  { name: '通路の奥', at: [0.2, -3.2], look: [0, 3], indoors: true },
+  { name: '水の玉', at: [0.12, -0.75], look: [0.08, 0.3], indoors: true },
+  { name: '丸窓', at: [0.05, 2.1], look: [0, 3.3], indoors: true },
+];
+const AFLOAT: typeof NOTES = [
+  [0, 3.2, 1.7, '丸窓の外に地球。エンジンが止まると、船も人も同じ速さで進むので、体が浮きます。'],
+  [0.1, 0.4, 1.3, '水は、重さがないと丸い玉になります。食べ物も鶴も、手を離したところに浮かびます。'],
+  [0, -4.4, 1.6, '後ろの丸い扉は、着陸船「いさご」へ続きます。'],
+];
 /** 空を見上げたときのはなし */
 const SIGHTS = {
   earth: '青白い星が地球です。すぐ隣の小さな点は月です。',
@@ -95,7 +107,7 @@ export class Stroll {
 
   constructor(private readonly app: App, private readonly leave: () => void, photo: () => void) {
     const top = el('div', 'spots'), row = el('div', 'hours');
-    for (const [list, kind] of [[SPOTS, 'base'], [DECK, 'deck']] as const) for (const s of list) {
+    for (const [list, kind] of [[SPOTS, 'base'], [DECK, 'deck'], [HUB, 'hub']] as const) for (const s of list) {
       const b = button(s.name, () => this.go(s));
       b.className = kind;
       top.append(b);
@@ -126,12 +138,13 @@ export class Stroll {
 
   /** 場所を用意して、歩き始める */
   async start(site: Walk['site']): Promise<void> {
-    const scene = (await this.app.prepare(site)) as StayScene | CruiseScene;
+    const scene = (await this.app.prepare(site)) as StayScene | CruiseScene | DepartureScene;
     this.outside = await scene.ground();
     if ('parlour' in scene) this.parlour = await scene.parlour();
     this.walk.site = site;
-    this.panel.classList.toggle('ship', site === 'cruise');
-    this.go((site === 'cruise' ? DECK : SPOTS)[0]!);
+    this.panel.classList.toggle('ship', site !== 'stay');
+    this.panel.classList.toggle('afloat', site === 'departure');
+    this.go({ stay: SPOTS, cruise: DECK, departure: HUB }[site][0]!);
     this.setHour('morning');
     this.since = this.walk.clock;
     this.app.view.reset();
@@ -168,7 +181,7 @@ export class Stroll {
     if (w.clock - this.since < 7) text = this.help;
     else if (w.sight) text = SIGHTS[w.sight];
     else {
-      text = (w.site === 'cruise' ? ABOARD : w.room ? ROOM : NOTES).find(([x, z, r]) => Math.hypot(w.x - x, w.z - z) < r)?.[3] ?? '';
+      text = (w.site === 'departure' ? AFLOAT : w.site === 'cruise' ? ABOARD : w.room ? ROOM : NOTES).find(([x, z, r]) => Math.hypot(w.x - x, w.z - z) < r)?.[3] ?? '';
     }
     if (text === this.note.dataset.text) return;
     this.note.dataset.text = text;
@@ -177,6 +190,7 @@ export class Stroll {
   }
 
   private get help(): string {
+    if (this.walk.site === 'departure') return this.touch ? '左の丸で、見ているほうへ体を押し出します' : 'W A S D で、見ているほうへ体を押し出す。ドラッグで見回す';
     if (this.walk.seat && this.walk.craft === 'drone') return this.touch ? '左の丸で進み、曲がります。右の矢印で上り下りします' : 'W と S で前後に、A と D で曲がる。スペースで上がり、Shift で下がる';
     if (this.walk.seat) return this.touch ? '左の丸を上へ倒すと進み、横へ倒すと曲がります' : 'W で進み、S で止まって下がる。A と D で曲がり、ドラッグで見回す';
     return this.touch ? '左の丸で歩き、景色をなぞると見回せます' : 'W A S D で歩く。ドラッグか左右の矢印で見回す。Shift で速く、スペースで跳ぶ';

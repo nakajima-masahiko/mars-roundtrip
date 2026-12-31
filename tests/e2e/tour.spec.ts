@@ -178,9 +178,19 @@ test('船の居住区を歩いて、旅に戻れる', async ({ page }) => {
   await page.locator('#visit').click();
   await page.waitForFunction(() => (window as any).__app.walk, null, { timeout: 60_000 });
   for (const name of ['食卓', '菜園', '机', '運動の場所', '通路']) {
-    await page.locator('#spots button', { hasText: name }).click();
+    await page.locator('#spots .deck', { hasText: name }).click();
     expect(await page.evaluate(() => { const w = (window as any).__app.walk; return w.ground.solid(w.x, w.z); }), name).toBe(false);
   }
+  await page.locator('#leave').click();
+  await expect(page.locator('#play')).toBeVisible();
+  // 重さのない通路では、押した向きへ流れる
+  await page.locator('#now').click();
+  await page.locator('#floatship').click();
+  await page.waitForFunction(() => (window as any).__app.walk?.site === 'departure', null, { timeout: 60_000 });
+  const z = await page.evaluate(() => (window as any).__app.walk.z);
+  await page.keyboard.down('w');
+  await expect.poll(() => page.evaluate(() => (window as any).__app.walk.z), { timeout: 20_000 }).toBeGreaterThan(z + 0.3);
+  await page.keyboard.up('w');
   await page.locator('#leave').click();
   await expect(page.locator('#play')).toBeVisible();
   expect(errors).toEqual([]);

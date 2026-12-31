@@ -29,7 +29,10 @@ export class Walk {
   /** 端末の傾きで向いている分。進む向きに足す */
   lean = 0;
   /** 歩いている場面 */
-  site: 'stay' | 'cruise' = 'stay';
+  site: 'stay' | 'cruise' | 'departure' = 'stay';
+  /** 重さのない所での、高さと上下の速さ */
+  y = 0;
+  private rise = 0;
   hour: Hour = 'morning';
   indoors = false;
   /** 基地の談話室の中にいるか */
@@ -52,7 +55,7 @@ export class Walk {
   /** 正面に見えている、空のもの */
   sight: 'earth' | 'sun' | null = null;
   /** 車がよけるべき人の居場所 */
-  people: readonly (readonly [number, number])[] = [];
+  people: readonly (readonly [x: number, z: number, y?: number])[] = [];
   /** 運転中に、車の向きからどれだけ横を見ているか */
   look = 0;
   private rest = 0;
@@ -62,6 +65,7 @@ export class Walk {
   private stride = 0;
 
   place(x: number, z: number, yaw: number, indoors = false, room = false): void {
+    this.y = this.rise = 0;
     Object.assign(this, { x, z, yaw, indoors, room, pitch: 0, lift: 0, vx: 0, vz: 0, vy: 0, dim: 1, seat: null });
   }
 
@@ -110,6 +114,7 @@ export class Walk {
     this.dim = Math.max(0, this.dim - dt / 0.7);
     if (this.seat) return this.ride(dt);
     this.yaw += this.input.turn * dt * 1.6;
+    if (this.site === 'departure') return this.drift(dt);
     const n = Math.max(1, Math.hypot(this.input.x, this.input.y));
     const speed = this.indoors ? (this.site === 'cruise' ? 1.8 : 1.1) : this.input.run ? 5.6 : 2.6;
     const a = this.yaw + this.lean, right = (this.input.x / n) * speed, ahead = (this.input.y / n) * speed;
@@ -133,6 +138,32 @@ export class Walk {
         if (Math.floor(this.stride / Math.PI) !== from) this.onStep(0.35);
       }
       else this.stride += (Math.round(this.stride / Math.PI) * Math.PI - this.stride) * (1 - Math.exp(-dt * 6));
+    }
+  }
+
+  /** 重さのない通路を漂う。見ているほうへ進み、手を離しても流れ続け、壁でゆっくり跳ね返る */
+  private drift(dt: number): void {
+    const a = this.yaw + this.lean, push = 1.5 * dt, flat = Math.cos(this.pitch) * this.input.y;
+    this.vx += (Math.cos(a) * this.input.x - Math.sin(a) * flat) * push;
+    this.vz += (-Math.sin(a) * this.input.x - Math.cos(a) * flat) * push;
+    this.rise += (Math.sin(this.pitch) * this.input.y + this.input.lift) * push;
+    const busy = Math.hypot(this.input.x, this.input.y, this.input.lift) > 0.05;
+    const v = Math.hypot(this.vx, this.vz, this.rise), k = Math.exp(-dt * (busy ? 0.5 : 0.22)) * Math.min(1, 1.3 / Math.max(v, 1e-6));
+    const go = (p: number, speed: number, lo: number, hi: number): [number, number] => {
+      const n = p + speed * k * dt;
+      return n < lo || n > hi ? [clamp(n, lo, hi), -speed * k * 0.35] : [n, speed * k];
+    };
+    [this.x, this.vx] = go(this.x, this.vx, -0.82, 0.82);
+    [this.y, this.rise] = go(this.y, this.rise, -0.82, 0.82);
+    [this.z, this.vz] = go(this.z, this.vz, -4.1, 2.9);
+    // 人の体からは、そっと押し返される
+    for (const [px, pz, py = 0] of this.people) {
+      const dx = this.x - px, dy = this.y - py, dz = this.z - pz, d = Math.hypot(dx, dy, dz);
+      if (d > 0.55 || d < 1e-4) continue;
+      const f = ((0.55 - d) / d) * 5 * dt;
+      this.vx += dx * f;
+      this.rise += dy * f;
+      this.vz += dz * f;
     }
   }
 
