@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { footShade } from '../objects/crew';
 import { breathe } from '../core/math';
 import { uniform, vec3, vec4 } from 'three/tsl';
 import { createAstronaut, createBase, createRover, type Astronaut, type Base, type Rover } from '../objects/base';
@@ -9,6 +10,7 @@ import { MarsAir } from '../objects/marsair';
 import { StarSky } from '../objects/stars';
 import { HeightField, PAD, createGround, createRocks } from '../objects/terrain';
 import { LANDER_FOOT, createLander, type Lander } from '../objects/vehicles';
+import { weather } from '../objects/weather';
 import { STAR_TILT } from './space';
 import type { SceneContext } from './types';
 
@@ -68,6 +70,13 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
   const rover = createRover();
   const crew = [createAstronaut(true), createAstronaut(false), createAstronaut(true)];
 
+  weather(base.group, (x, z) => field.at(x, z));
+  await breathe();
+  weather(rover.group);
+  for (const c of crew) {
+    weather(c.group);
+    c.group.add(footShade(0.55));
+  }
   const lander = createLander();
   const body = new THREE.Group();
   lander.group.rotation.x = -Math.PI / 2;

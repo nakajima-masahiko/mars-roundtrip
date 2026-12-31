@@ -418,6 +418,8 @@ export interface Astronaut {
   group: THREE.Group;
   /** 歩く動き。phase は歩幅の位相、amount は動きの大きさ */
   pose(phase: number, amount: number): void;
+  /** 左腕を上げて前を指す。0で下ろす */
+  point(k: number): void;
 }
 
 /** 船外活動服の乗員。身長約1.85 m、正面は +z */
@@ -496,5 +498,11 @@ export function createAstronaut(accent = true): Astronaut {
     });
   };
   pose(0, 0);
-  return { group, pose };
+  const point = (k: number) => {
+    const [a, b] = arms[1]!;
+    a.rotation.x = -1.72 * k;
+    a.rotation.z = 0.2 + 0.42 * k;
+    b.rotation.x = -0.35 + 0.22 * k;
+  };
+  return { group, pose, point };
 }

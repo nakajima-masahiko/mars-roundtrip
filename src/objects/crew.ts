@@ -45,18 +45,19 @@ const ball = (r: number) => new THREE.SphereGeometry(r, 24, 18);
 
 let shadow: THREE.NodeMaterial | undefined;
 /** 足元のぼんやりした影 */
-function blob(): THREE.Mesh {
+export function footShade(r = 0.42): THREE.Mesh {
   if (!shadow) {
     shadow = new THREE.NodeMaterial();
     shadow.transparent = true;
     shadow.depthWrite = false;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    shadow.fragmentNode = vec4(0, 0, 0, (smoothstep(0.42, 0, (positionLocal as any).xz.length()) as any).pow(1.4).mul(0.62));
+    shadow.fragmentNode = vec4(0, 0, 0, (smoothstep(1, 0, (positionLocal as any).xz.length()) as any).pow(1.4).mul(0.62));
   }
-  const g = new THREE.CircleGeometry(0.42, 28);
+  const g = new THREE.CircleGeometry(1, 28);
   g.rotateX(-Math.PI / 2);
   const m = new THREE.Mesh(g, shadow);
   m.position.y = 0.022;
+  m.scale.setScalar(r);
   return m;
 }
 
@@ -68,7 +69,7 @@ export function createCrew(look: CrewLook): Crew {
   const { suit, trim, skin, hair } = look;
   const group = new THREE.Group();
   const hips = new THREE.Group();
-  group.add(hips, blob());
+  group.add(hips, footShade());
   const SHOE = 0xd8d4ca;
 
   const torso = new Part();

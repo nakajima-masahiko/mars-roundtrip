@@ -165,6 +165,8 @@ export class StayScene extends TourScene {
       this.stand(site, 0, x, z, -1.72, 0.9, 0.12);
       this.stand(site, 1, x - 0.5, z + 1.5, -1.45, 2.6, 0.1);
       this.stand(site, 2, x + 0.45, z - 1.15, -1.95, 4.2, 0.14);
+      // 一人が、沈む太陽のほうを指さす
+      site.crew[1]!.point(smooth(u, 0.18, 0.3) * (1 - smooth(u, 0.55, 0.68)));
       s.cut = 5;
       this.camF(t, s.position);
       s.position.set(lerp(27.5, 31, u), 0, lerp(45.2, 47, u));
