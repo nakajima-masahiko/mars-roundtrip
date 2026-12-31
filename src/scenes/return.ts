@@ -322,7 +322,7 @@ export class ReturnScene extends SpaceScene {
     this.cupola.glow.intensity = 2.2;
     this.inside.environmentIntensity = 0.16;
     const mesh = this.outside.mesh;
-    mesh.position.set(0.07, 0.03, 1).normalize().multiplyScalar(lerp(3.1e7, 2.55e7, u));
+    mesh.position.set(-0.03, 0.035, 1).normalize().multiplyScalar(lerp(2.15e7, 1.85e7, u));
     mesh.quaternion.copy(groundTrack(128, 22, 0, 0)).premultiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0.1, 0.1, -1).normalize()));
     this.outside.sunDirection.set(-0.72, 0.3, -0.62).normalize();
     this.outside.time.value = t;

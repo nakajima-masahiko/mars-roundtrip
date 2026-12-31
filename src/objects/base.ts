@@ -85,12 +85,12 @@ function plants(seed: number, rows: { z: number; y: number; kind: Crop }[], leng
   const v = new THREE.Vector3(), c = new THREE.Color();
   const leaf = (x: number, y: number, z: number, yaw: number, lift: number, size: number, width: number, hue: number, light: number) => {
     const o = pos.length / 3, cy = Math.cos(yaw), sy = Math.sin(yaw);
-    const cells = [[0, 0.03], [0.38, 0.5], [0.75, 0.4], [1, 0.02]] as const;
+    const cells = [[0, 0.03], [0.25, 0.4], [0.5, 0.52], [0.8, 0.3], [1, 0.01]] as const;
     let px = 0, py = 0, ang = lift, last = 0;
     for (const [s, w] of cells) {
       px += Math.cos(ang) * (s - last) * size;
       py += Math.sin(ang) * (s - last) * size;
-      ang -= 0.55;
+      ang -= 0.42;
       last = s;
       for (const e of [-1, 0, 1]) {
         const side = e * w * width * size, up = Math.abs(e) * w * size * 0.22;
@@ -100,22 +100,35 @@ function plants(seed: number, rows: { z: number; y: number; kind: Crop }[], leng
         col.push(c.r, c.g, c.b);
       }
     }
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) {
+    for (let i = 0; i < cells.length - 1; i++) for (let j = 0; j < 2; j++) {
       const k = o + i * 3 + j;
       idx.push(k, k + 3, k + 1, k + 1, k + 3, k + 4);
     }
   };
   const berry = (x: number, y: number, z: number, size: number, ripe: number) => {
-    const o = pos.length / 3;
-    c.setHSL(0.02 + (1 - ripe) * 0.2, 0.85, 0.22);
-    for (const [a, b, d] of [[0, 1, 0], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, -1, 0]] as const) {
-      v.set(a, b, d).multiplyScalar(size);
+    const o = pos.length / 3, around = 7, down = 5;
+    for (let i = 0; i <= down; i++) for (let j = 0; j < around; j++) {
+      const b = (i / down) * Math.PI, a = (j / around) * Math.PI * 2;
+      v.set(Math.sin(b) * Math.cos(a), Math.cos(b) * 0.94, Math.sin(b) * Math.sin(a)).multiplyScalar(size);
       pos.push(x + v.x, y + v.y, z + v.z);
+      // へたの側は緑が残る
+      c.setHSL(0.02 + (1 - ripe) * 0.2 + (i ? 0 : 0.2), 0.88, 0.2);
       col.push(c.r, c.g, c.b);
+      if (i === down) continue;
+      const p = o + i * around + j, q = o + i * around + ((j + 1) % around);
+      idx.push(p, q, p + around, q, q + around, p + around);
     }
-    for (let i = 0; i < 4; i++) {
-      const p = o + 1 + i, q = o + 1 + ((i + 1) % 4);
-      idx.push(o, q, p, o + 5, p, q);
+  };
+  /** 上の棚から下げたひもと、それに巻きつく茎 */
+  const stem = (x: number, y: number, z: number, h: number, top: number) => {
+    for (const [r0, y1, lit] of [[0.016, h, 0.1], [0.005, top, 0.4]] as const) {
+      const o = pos.length / 3;
+      c.setHSL(0.24, lit > 0.2 ? 0.05 : 0.5, lit);
+      for (const e of [0, y1]) for (let j = 0; j < 3; j++) {
+        pos.push(x + Math.cos(j * 2.094) * r0, y + e, z + Math.sin(j * 2.094) * r0);
+        col.push(c.r, c.g, c.b);
+      }
+      for (let j = 0; j < 3; j++) idx.push(o + j, o + 3 + j, o + ((j + 1) % 3), o + ((j + 1) % 3), o + 3 + j, o + 3 + ((j + 1) % 3));
     }
   };
   for (const row of rows) {
@@ -124,6 +137,7 @@ function plants(seed: number, rows: { z: number; y: number; kind: Crop }[], leng
     for (let x = -length / 2 + 0.4; x < length / 2 - 0.3; x += K.step) for (const side of tall ? [-0.24, 0.24] : [-0.32, 0, 0.32]) {
       const bx = x + (r() - 0.5) * 0.12, bz = row.z + side + (r() - 0.5) * 0.08;
       const grown = 0.75 + r() * 0.4, spin = r() * 7;
+      if (tall) stem(bx, row.y, bz, K.h * grown, (Math.abs(row.z) > 2 ? 2.68 : 3.63) - row.y);
       for (let i = 0; i < K.leaves; i++) {
         const u = (i + 0.5) / K.leaves;
         const yaw = spin + i * 2.4;
@@ -149,6 +163,42 @@ function plants(seed: number, rows: { z: number; y: number; kind: Crop }[], leng
   const mesh = new THREE.Mesh(g, m);
   mesh.name = 'crop';
   return mesh;
+}
+
+/** 機械を収めた箱。四隅の柱、波板の壁、扉、放熱口、屋根の機器が付く。中心の底が原点 */
+function shelter(k: Kit, w: number, h: number, d: number): void {
+  k.box('white', w - 0.12, h - 0.1, d - 0.12, { at: [0, h / 2 + 0.05, 0] });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    k.box('hull', 0.14, h, 0.14, { at: [sx * (w / 2 - 0.07), h / 2 + 0.05, sz * (d / 2 - 0.07)] });
+    for (const e of [0.12, h]) k.box('hullDark', 0.19, 0.17, 0.19, { at: [sx * (w / 2 - 0.08), e, sz * (d / 2 - 0.08)] });
+    k.box('hullDark', 0.4, 0.3, 0.3, { at: [sx * (w / 2 - 0.3), -0.1, sz * (d / 2 - 0.25)] });
+  }
+  for (const s of [-1, 1]) for (const e of [0.12, h]) {
+    k.box('hull', w - 0.2, 0.13, 0.12, { at: [0, e, s * (d / 2 - 0.06)] });
+    k.box('hull', 0.12, 0.13, d - 0.2, { at: [s * (w / 2 - 0.06), e, 0] });
+  }
+  const door = Math.min(0.95, w * 0.3), ribs = Math.floor((w - 0.5) / 0.3);
+  for (const s of [-1, 1]) {
+    // 扉と放熱口のある所は、波板を抜く
+    const open = s > 0 ? -w * 0.22 : w * 0.18, half = s > 0 ? door / 2 + 0.12 : w * 0.17 + 0.1;
+    for (let i = 0; i <= ribs; i++) {
+      const x = -w / 2 + 0.25 + (i / ribs) * (w - 0.5);
+      if (Math.abs(x - open) > half) k.box('white', 0.12, h - 0.3, 0.07, { at: [x, h / 2 + 0.05, s * (d / 2 - 0.055)] });
+    }
+    const n = Math.floor((d - 0.5) / 0.3);
+    for (let i = 0; i <= n; i++) k.box('white', 0.07, h - 0.3, 0.12, { at: [s * (w / 2 - 0.055), h / 2 + 0.05, -d / 2 + 0.25 + (i / n) * (d - 0.5)] });
+  }
+  const f = d / 2 - 0.05, dx = -w * 0.22, dh = Math.min(h - 0.35, 1.95);
+  k.box('hullDark', door + 0.12, dh + 0.1, 0.05, { at: [dx, dh / 2 + 0.2, f] });
+  k.box('hull', door, dh, 0.07, { at: [dx, dh / 2 + 0.19, f + 0.01] });
+  k.rod('accent', [dx + door * 0.34, dh * 0.42, f + 0.1], [dx + door * 0.34, dh * 0.68, f + 0.1], 0.022, 8);
+  k.box('lamp', 0.34, 0.06, 0.05, { at: [dx, dh + 0.32, f + 0.04] });
+  k.box('dark', w * 0.34, h * 0.4, 0.05, { at: [w * 0.18, h * 0.58, -f] });
+  for (let i = 0; i < 7; i++) k.box('metal', w * 0.34, 0.035, 0.09, { at: [w * 0.18, h * (0.41 + i * 0.057), -f - 0.02], rot: [0.6, 0, 0] });
+  // 注意の帯と、壁を伝う配管
+  for (const s of [-1, 1]) k.box('accent', 0.03, 0.16, d - 0.3, { at: [s * (w / 2 + 0.005), h * 0.8, 0] });
+  k.rod('metal', [w / 2 + 0.07, 0, d * 0.28], [w / 2 + 0.07, h + 0.2, d * 0.28], 0.04, 10);
+  k.rod('metal', [w / 2 + 0.07, h + 0.2, d * 0.28], [w * 0.2, h + 0.2, d * 0.28], 0.04, 10);
 }
 
 /** アルカディア基地 */
@@ -238,8 +288,7 @@ export async function createBase(field: HeightField): Promise<Base> {
       const half = G.length / 2;
       for (let i = 0; i <= 13; i++) {
         const x = -half + (i * G.length) / 13;
-        const pts = Array.from({ length: 13 }, (_, j) => [x, Math.sin((j / 12) * Math.PI) * G.r + 0.5, Math.cos((j / 12) * Math.PI) * G.r] as const);
-        for (let j = 0; j < 12; j++) k.rod('white', pts[j]!, pts[j + 1]!, i % 13 ? 0.06 : 0.14);
+        k.add('white', new THREE.TorusGeometry(G.r, i % 13 ? 0.06 : 0.14, 8, 40, Math.PI), { at: [x, 0.5, 0], rot: [0, Math.PI / 2, 0] });
       }
       for (let j = 0; j <= 6; j++) {
         const a = (j / 6) * Math.PI;
@@ -273,7 +322,7 @@ export async function createBase(field: HeightField): Promise<Base> {
   // 正面からは透けて、斜めから見るほど空が映り込む膜
   const glass = new THREE.MeshPhysicalNodeMaterial({ color: 0xe8dfd2, roughness: 0.12, metalness: 0, transparent: true, side: THREE.DoubleSide, depthWrite: false });
   const facing: any = (normalView as any).dot(positionViewDirection).abs();
-  glass.opacityNode = facing.oneMinus().pow(3).mul(0.42).add(0.035);
+  glass.opacityNode = facing.oneMinus().pow(3).mul(0.3).add(0.035);
   const shell = new THREE.Mesh(vault(G.r, G.length), glass);
   shell.position.set(gx, gy + 0.5, G.z);
   shell.renderOrder = 2;
@@ -302,19 +351,23 @@ export async function createBase(field: HeightField): Promise<Base> {
     });
   }
 
-  // 燃料製造装置とタンク
+  // 燃料製造装置とタンク。両端はなめらかな鏡板
+  const tank: [number, number][] = [];
+  for (let i = 0; i <= 9; i++) tank.push([Math.max(0.01, 2.05 * Math.sin((i / 18) * Math.PI)), 1.6 - 1.1 * Math.cos((i / 18) * Math.PI)]);
+  for (let i = 9; i >= 0; i--) tank.push([Math.max(0.01, 2.05 * Math.sin((i / 18) * Math.PI)), 6.4 + 1.1 * Math.cos((i / 18) * Math.PI)]);
   put(36, 34, -0.35, () => {
     for (let i = 0; i < 3; i++) k.at({ at: [i * 5.2 - 5, 0, 0], rot: [UP, 0, 0] }, () => {
-      k.add('hull', latheGeo([[0.01, 0.5], [1.4, 0.8], [2.05, 1.6], [2.05, 6.4], [1.4, 7.2], [0.01, 7.5]], 40));
+      k.add('hull', latheGeo(tank, 40));
       k.add('accent', latheGeo([[2.07, 3.6], [2.09, 3.6], [2.09, 4.2], [2.07, 4.2]], 40));
       for (let j = 0; j < 4; j++) k.at({ rot: [0, 0, j * 1.5708 + 0.78] }, () => k.rod('metal', [1.9, 0, 1.8], [2.3, 0, -0.3], 0.1));
     });
-    k.box('white', 6.4, 3.1, 3.6, { at: [1, 1.75, 6.2] });
-    k.box('hullDark', 6.6, 0.35, 3.8, { at: [1, 0.3, 6.2] });
+    k.at({ at: [1, 0.2, 6.2] }, () => shelter(k, 6.4, 3.05, 3.6));
     for (let i = 0; i < 3; i++) k.add('dark', tubeGeo(0.72, 0.72, 0.35, 24), { at: [-1.1 + i * 2.1, 3.4, 6.2], rot: [UP, 0, 0] });
     for (let i = 0; i < 3; i++) k.rod('metal', [i * 5.2 - 5, 0.7, 1.2], [i * 2 - 1, 0.7, 4.5], 0.12, 10);
-    k.box('radiator', 0.1, 2.2, 5, { at: [5.4, 1.7, 6.2] });
-    k.box('window', 0.7, 0.4, 0.05, { at: [-0.8, 2.2, 8.02] });
+    k.box('radiator', 0.06, 2.0, 4.8, { at: [5.4, 1.75, 6.2] });
+    for (let i = 0; i <= 16; i++) k.box(i % 8 ? 'metal' : 'hullDark', i % 8 ? 0.16 : 0.22, 2.1, 0.05, { at: [5.4, 1.75, 3.8 + i * 0.3] });
+    for (const h of [0.72, 2.8]) k.box('hullDark', 0.2, 0.1, 4.9, { at: [5.4, h, 6.2] });
+    for (const z of [4.1, 8.3]) k.rod('metal', [5.4, -0.3, z], [5.4, 0.75, z], 0.06, 8);
   });
   await breathe();
   // 氷を掘る櫓。掘る軸と、切り出した氷は別に作る
@@ -346,10 +399,8 @@ export async function createBase(field: HeightField): Promise<Base> {
     k.add('metal', tubeGeo(0.3, 0.3, 0.9, 20), { at: [-1.5, 0.75, 0.45] });
     k.rod('metal', [-1.5, 1.05, 0.9], [-0.05, top + 0.7, 0], 0.014, 4);
     // 発電と制御の箱、ホース
-    k.box('white', 2.6, 1.7, 1.9, { at: [3.9, 0.95, -0.6] });
+    k.at({ at: [3.9, 0.08, -0.6] }, () => shelter(k, 2.6, 1.7, 1.9));
     k.box('hullDark', 2.0, 0.24, 1.3, { at: [3.9, 1.9, -0.6] });
-    k.box('window', 0.6, 0.36, 0.04, { at: [3.3, 1.3, 0.37] });
-    k.box('hullDark', 0.9, 1.0, 0.05, { at: [4.4, 0.9, 0.36] });
     for (const [z0, dip] of [[-0.9, 0.1], [-0.55, 0.0], [-0.2, 0.16]] as const) {
       const pts = Array.from({ length: 11 }, (_, i) => {
         const u = i / 10;
@@ -417,7 +468,17 @@ export async function createBase(field: HeightField): Promise<Base> {
   // 物資の箱
   for (let i = 0; i < 15; i++) {
     const x = 17 + r() * 13, z = -23 + r() * 12;
-    put(x, z, r() * 3, () => k.box(r() < 0.6 ? 'white' : r() < 0.5 ? 'accent' : 'hullDark', 1.2 + r() * 1.3, 1.1 + r() * 0.5, 1.2 + r(), { at: [0, 0.6, 0] }));
+    put(x, z, r() * 3, () => {
+      const mat = r() < 0.6 ? 'white' : r() < 0.5 ? 'accent' : 'hullDark';
+      const w = 1.2 + r() * 1.3, h = 1.1 + r() * 0.5, d = 1.2 + r();
+      k.box(mat, w, h, d, { at: [0, 0.6, 0] });
+      const edge = mat === 'hullDark' ? 'metal' : 'hullDark';
+      for (const e of [-1, 1]) {
+        k.box(edge, 0.09, h + 0.05, d + 0.05, { at: [e * w * 0.3, 0.6, 0] });
+        k.box(edge, w + 0.05, 0.08, d + 0.05, { at: [0, 0.6 + e * (h / 2 - 0.06), 0] });
+      }
+      k.box('metal', 0.3, 0.12, d + 0.1, { at: [0, 0.75, 0] });
+    });
   }
   // 先に着いた無人の貨物着陸機
   for (const [x, z] of [[96, 62], [122, 96]] as const) put(x, z, r() * 6, () => {
@@ -470,8 +531,13 @@ export async function createBase(field: HeightField): Promise<Base> {
   // アンテナの台
   put(DISH.x, DISH.z, 0, () => {
     k.at({ rot: [UP, 0, 0] }, () => k.add('hull', latheGeo([[2.4, -0.4], [2.3, 0.6], [1.0, 1.0], [0.85, 4.6]], 36)));
-    k.box('white', 3, 2.2, 2.2, { at: [4.6, 1.1, 0.8] });
-    k.box('window', 0.6, 0.4, 0.05, { at: [4.6, 1.5, 1.92] });
+    k.at({ at: [4.6, 0, 0.8] }, () => {
+      shelter(k, 3, 2.3, 2.2);
+      k.box('hullDark', 1.1, 0.42, 0.9, { at: [-0.5, 2.55, -0.3] });
+      k.add('metal', tubeGeo(0.3, 0.3, 0.06, 20), { at: [-0.5, 2.79, -0.3], rot: [UP, 0, 0] });
+      k.rod('metal', [1.1, 2.3, -0.8], [1.1, 4.1, -0.8], 0.025);
+      k.add('red', new THREE.SphereGeometry(0.06, 8, 6), { at: [1.1, 4.13, -0.8] });
+    });
   });
   group.add(k.build());
 
