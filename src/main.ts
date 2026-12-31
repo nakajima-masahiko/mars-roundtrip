@@ -20,12 +20,15 @@ const lazy = (get: () => Promise<SceneClass>) => (ctx: SceneContext) => async ()
 /** 開始前の画面の背景に使う時刻 */
 const INTRO_TIME = 50;
 
-const orbit = lazy(() => import('./scenes/orbit').then((m) => m.OrbitScene));
-const departure = lazy(() => import('./scenes/departure').then((m) => m.DepartureScene));
-const arrival = lazy(() => import('./scenes/arrival').then((m) => m.ArrivalScene));
-const cruise = lazy(() => import('./scenes/cruise').then((m) => m.CruiseScene));
 const FACTORIES: Record<SceneId, (ctx: SceneContext) => () => Promise<TourScene>> = {
-  orbit, departure, cruise, arrival, landing: orbit, stay: orbit, ascent: orbit, return: orbit,
+  orbit: lazy(() => import('./scenes/orbit').then((m) => m.OrbitScene)),
+  departure: lazy(() => import('./scenes/departure').then((m) => m.DepartureScene)),
+  cruise: lazy(() => import('./scenes/cruise').then((m) => m.CruiseScene)),
+  arrival: lazy(() => import('./scenes/arrival').then((m) => m.ArrivalScene)),
+  landing: lazy(() => import('./scenes/landing').then((m) => m.LandingScene)),
+  stay: lazy(() => import('./scenes/stay').then((m) => m.StayScene)),
+  ascent: lazy(() => import('./scenes/ascent').then((m) => m.AscentScene)),
+  return: lazy(() => import('./scenes/return').then((m) => m.ReturnScene)),
 };
 
 const memory = {

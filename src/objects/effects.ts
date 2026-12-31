@@ -167,9 +167,9 @@ export class EntryGlow {
 
   constructor(radius: number, wake: number, hot: [number, number, number], cool: [number, number, number]) {
     const layers = [
-      { r: 1.1, len: 0.32, gain: 1.5, sharp: 0.9 },
-      { r: 1.32, len: 0.7, gain: 0.65, sharp: 1.3 },
-      { r: 1.75, len: 1, gain: 0.3, sharp: 1.9 },
+      { r: 1.1, len: 0.4, gain: 0.5, sharp: 1.5 },
+      { r: 1.3, len: 0.75, gain: 0.26, sharp: 1.2 },
+      { r: 1.62, len: 1.15, gain: 0.13, sharp: 1.0 },
     ];
     layers.forEach((l, i) => {
       const pts: THREE.Vector2[] = [];
@@ -193,7 +193,9 @@ export class EntryGlow {
       mat.colorNode = Fn(() => {
         const p: N = positionLocal;
         const v: N = (cameraPosition as N).sub(positionWorld).normalize();
-        const facing: N = (normalWorld as N).dot(v).abs().pow(l.sharp);
+        const f: N = (normalWorld as N).dot(v).abs();
+        // 薄い殻なので、縁ほど厚く光って見える。輪郭そのものはぼかす
+        const facing: N = f.oneMinus().pow(l.sharp).add(0.12).mul(smoothstep(0, 0.42, f)).mul(1.8);
         const back: N = p.z.negate().div(L).clamp(0, 1);
         const front: N = smoothstep(-0.2 * radius, 0.75 * radius, p.z);
         const ang: N = p.xy.normalize();
@@ -203,7 +205,7 @@ export class EntryGlow {
         const streak: N = n.mul(1.5).add(0.62).max(0);
         const body: N = back.oneMinus().pow(1.7).mul(mix(streak, float(1), front.mul(0.75)));
         const c: N = mix(vec3(...cool), vec3(...hot), front.mul(0.85).add(back.oneMinus().pow(5).mul(0.35)).clamp(0, 1));
-        return vec4(c.mul(body).mul(facing).mul(front.mul(2.4).add(0.8)).mul(l.gain).mul(this.power), 1);
+        return vec4(c.mul(body).mul(facing).mul(front.mul(0.35).add(0.75)).mul(l.gain).mul(this.power), 1);
       })();
       const m = new THREE.Mesh(g, mat);
       m.renderOrder = 7 + i;

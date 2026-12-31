@@ -1,0 +1,467 @@
+import * as THREE from 'three/webgpu';
+import { Fn, positionLocal, uniform, vec3, vec4, mx_noise_float } from 'three/tsl';
+import { rng } from '../core/math';
+import { Kit, boxGeo, latheGeo, tubeGeo } from './kit';
+import type { HeightField } from './terrain';
+import { PAD, SOIL } from './terrain';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+const UP = -Math.PI / 2;
+
+/** 温室の中心と長さ */
+export const GREENHOUSE = { x: -30, z: 17, length: 26, r: 4.4 } as const;
+export const DISH = { x: -46, z: -26 } as const;
+
+export interface Base {
+  group: THREE.Group;
+  dish: THREE.Group;
+  /** 温室の明かりの強さ */
+  setGrow(k: number): void;
+}
+
+/** 断面が半円のかまぼこ形。x方向に伸びる */
+function vault(r: number, length: number, a0 = 0, a1 = Math.PI, seg = 24): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(r, r, length, seg, 6, true, a0 - Math.PI / 2, a1 - a0);
+  g.rotateZ(Math.PI / 2);
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * (length / 8), uv.getX(i) * ((a1 - a0) * r) / 8);
+  return g;
+}
+
+function soilMaterial(): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
+  m.colorNode = Fn(() => {
+    const p: any = positionLocal;
+    const n: any = mx_noise_float(p.mul(0.55)).mul(0.35).add(mx_noise_float(p.mul(2.9)).mul(0.22)).add(0.92);
+    return vec3(...SOIL).mul(n);
+  })();
+  return m;
+}
+
+/** 土のうと砂をかぶせた、かまぼこ形の居住棟 */
+function soilCover(r: number, length: number, seed: number): THREE.BufferGeometry {
+  const seg = 40, nx = 28;
+  const pos: number[] = [], idx: number[] = [];
+  const rand = rng(seed);
+  const ph = Array.from({ length: 8 }, () => rand() * 7);
+  for (let i = 0; i <= nx; i++) for (let j = 0; j <= seg; j++) {
+    const x = (i / nx - 0.5) * length;
+    const a = (j / seg) * Math.PI;
+    const lump = 0.16 * Math.sin(x * 1.1 + ph[0]! + a * 3) + 0.12 * Math.sin(x * 2.3 + ph[1]! - a * 5) + 0.09 * Math.sin(a * 11 + ph[2]! + x * 0.7);
+    // 裾を広げて地面になじませる
+    const foot = 1 + 0.42 * Math.pow(1 - Math.sin(a), 2.2);
+    const R = r + lump;
+    pos.push(x, Math.sin(a) * R - 0.25, Math.cos(a) * R * foot);
+    if (i < nx && j < seg) {
+      const k = i * (seg + 1) + j;
+      idx.push(k, k + seg + 1, k + 1, k + 1, k + seg + 1, k + seg + 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function plants(seed: number, rows: { z: number; y: number; h: number; hue: number }[], length: number): THREE.Mesh {
+  const r = rng(seed);
+  const pos: number[] = [], col: number[] = [], idx: number[] = [];
+  const v = new THREE.Vector3(), m = new THREE.Matrix4(), c = new THREE.Color();
+  for (const row of rows) for (let x = -length / 2 + 0.4; x < length / 2 - 0.3; x += 0.34) {
+    for (const side of [-0.32, 0.05, 0.42]) {
+      const n = 6;
+      const base = new THREE.Vector3(x + (r() - 0.5) * 0.16, row.y, row.z + side + (r() - 0.5) * 0.12);
+      const h = row.h * (0.7 + r() * 0.6);
+      for (let i = 0; i < n; i++) {
+        const yaw = (i / n) * Math.PI * 2 + r();
+        const lift = h * (0.25 + (0.75 * i) / n);
+        m.compose(base.clone().add(new THREE.Vector3(0, lift * 0.6, 0)), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0.35 + r() * 0.5)), new THREE.Vector3().setScalar(0.2 + h * 0.28));
+        const o = pos.length / 3;
+        for (const [a, b, d] of [[0, 0, 0], [0.5, 0.06, 0.24], [0.5, 0.06, -0.24], [0.5, 0, 0], [1, -0.12, 0]] as const) {
+          v.set(a, b, d).applyMatrix4(m);
+          pos.push(v.x, v.y, v.z);
+          c.setHSL(row.hue + (r() - 0.5) * 0.03, 0.6, 0.15 + r() * 0.12);
+          col.push(c.r, c.g, c.b);
+        }
+        idx.push(o, o + 1, o + 3, o, o + 3, o + 2, o + 1, o + 4, o + 3, o + 3, o + 4, o + 2);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return new THREE.Mesh(g, new THREE.MeshStandardNodeMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.7 }));
+}
+
+/** アルカディア基地 */
+export function createBase(field: HeightField): Base {
+  const group = new THREE.Group();
+  const k = new Kit();
+  const r = rng(503);
+  const soil = soilMaterial();
+  const y = (x: number, z: number) => field.at(x, z);
+  const put = (x: number, z: number, yaw: number, fn: () => void, lift = 0) => k.at({ at: [x, y(x, z) + lift, z], rot: [0, yaw, 0] }, fn);
+
+  // 居住棟3つ。端の壁だけが見え、残りは土の下
+  const halls = [{ x: 0, z: -13, yaw: 0.12 }, { x: 3, z: 3, yaw: 0.0 }, { x: 1, z: 19, yaw: -0.1 }];
+  halls.forEach((h, i) => {
+    put(h.x, h.z, h.yaw, () => {
+      for (const s of [-1, 1]) {
+        k.at({ at: [s * 9.2, 0, 0], rot: [0, (s * Math.PI) / 2, 0] }, () => {
+          k.add('hull', latheGeo([[4.4, -1.6], [4.4, 0.35], [4.0, 0.7], [0.01, 0.7]], 40));
+          k.add('metal', latheGeo([[4.42, -0.1], [4.55, -0.08], [4.55, 0.22], [4.42, 0.25]], 40));
+          k.box('hullDark', 2.3, 2.9, 0.3, { at: [0, 1.5, 0.85] });
+          k.box('hull', 1.7, 2.3, 0.16, { at: [0, 1.3, 1.02] });
+          k.box('window', 0.52, 0.52, 0.1, { at: [0, 1.85, 1.08] });
+          k.box('lamp', 2.3, 0.12, 0.16, { at: [0, 3.12, 1.02] });
+          for (const e of [-2.75, 2.75]) {
+            k.add('dark', tubeGeo(0.52, 0.52, 0.14, 24), { at: [e, 1.95, 0.75] });
+            k.add('window', tubeGeo(0.4, 0.4, 0.2, 24), { at: [e, 1.95, 0.75] });
+          }
+          k.box('metal', 2.6, 0.12, 2.4, { at: [0, 0.12, 2.0] });
+          for (const e of [-1.25, 1.25]) {
+            k.rod('accent', [e, 0.1, 1.1], [e, 1.15, 1.1], 0.035);
+            k.rod('accent', [e, 0.1, 3.1], [e, 1.15, 3.1], 0.035);
+            k.rod('accent', [e, 1.15, 1.1], [e, 1.15, 3.1], 0.035);
+          }
+        });
+      }
+      // 屋根から出る天窓と換気塔
+      for (const x of [-4.5, 3.6]) {
+        k.add('hull', tubeGeo(0.8, 0.8, 1.6, 24), { at: [x, 5.3, 0.4], rot: [UP, 0, 0] });
+        k.add('metal', tubeGeo(0.95, 0.95, 0.16, 24), { at: [x, 6.05, 0.4], rot: [UP, 0, 0] });
+      }
+      k.rod('metal', [0.6, 4.6, -1], [0.6, 8.8, -1], 0.06);
+      k.add('red', new THREE.SphereGeometry(0.11, 8, 6), { at: [0.6, 8.85, -1] });
+    });
+    const cover = new THREE.Mesh(soilCover(5.15, 17.4, 40 + i), soil);
+    cover.position.set(h.x, y(h.x, h.z), h.z);
+    cover.rotation.y = h.yaw;
+    cover.castShadow = cover.receiveShadow = true;
+    group.add(cover);
+  });
+
+  // 中央の集会棟（二層のドーム）
+  put(-17.5, 3, 0, () => {
+    k.at({ rot: [UP, 0, 0] }, () => {
+      const dome: [number, number][] = [[6.6, -0.4], [6.6, 3.1]];
+      for (let i = 1; i <= 10; i++) dome.push([6.6 * Math.cos((i / 10) * 1.42), 3.1 + 4.1 * Math.sin((i / 10) * 1.42)]);
+      k.add('hull', latheGeo(dome, 56));
+      k.add('metal', latheGeo([[6.62, 2.95], [6.8, 2.98], [6.8, 3.28], [6.62, 3.3]], 56));
+      k.add('accent', latheGeo([[6.61, 0.55], [6.64, 0.55], [6.64, 0.95], [6.61, 0.95]], 56));
+      k.add('dark', latheGeo([[1.05, 7.05], [1.05, 7.75], [0.9, 7.85], [0.01, 7.85]], 24));
+    });
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      k.at({ rot: [0, a, 0] }, () => {
+        k.box('dark', 1.6, 1.05, 0.14, { at: [0, 2.0, 6.58] });
+        k.box('window', 1.36, 0.82, 0.2, { at: [0, 2.0, 6.58] });
+        if (i % 2) k.box('metal', 0.09, 4.5, 0.12, { at: [0, 4.95, 5.35], rot: [-0.86, 0, 0] });
+      });
+    }
+  });
+  // 連絡通路
+  const tunnel = (x0: number, z0: number, x1: number, z1: number, rad = 1.35) => {
+    const L = Math.hypot(x1 - x0, z1 - z0), yaw = Math.atan2(x1 - x0, z1 - z0);
+    put((x0 + x1) / 2, (z0 + z1) / 2, yaw, () => {
+      k.tube('hull', rad, rad, L, { at: [0, 1.15, 0] }, 24);
+      for (let i = 0; i <= Math.floor(L / 1.6); i++) k.tube('hullDark', rad + 0.07, rad + 0.07, 0.16, { at: [0, 1.15, -L / 2 + 0.3 + i * 1.6] }, 24);
+    });
+  };
+  tunnel(-11.5, 3, -7, 3);
+  tunnel(-14, -2.3, -8, -11);
+  tunnel(-14, 8.3, -9, 17);
+  tunnel(-21, 8.6, -24, 13);
+
+  // 温室
+  const G = GREENHOUSE;
+  put(G.x, G.z, 0, () => {
+    k.at({ at: [-4, 0, 0] }, () => {
+      const half = G.length / 2;
+      for (let i = 0; i <= 13; i++) {
+        const x = -half + (i * G.length) / 13;
+        const pts = Array.from({ length: 13 }, (_, j) => [x, Math.sin((j / 12) * Math.PI) * G.r + 0.5, Math.cos((j / 12) * Math.PI) * G.r] as const);
+        for (let j = 0; j < 12; j++) k.rod('hull', pts[j]!, pts[j + 1]!, i % 13 ? 0.06 : 0.14);
+      }
+      for (let j = 0; j <= 6; j++) {
+        const a = (j / 6) * Math.PI;
+        k.rod('hull', [-half, Math.sin(a) * G.r + 0.5, Math.cos(a) * G.r], [half, Math.sin(a) * G.r + 0.5, Math.cos(a) * G.r], 0.05);
+      }
+      k.box('hull', G.length + 0.5, 1.0, 0.4, { at: [0, 0.2, G.r] });
+      k.box('hull', G.length + 0.5, 1.0, 0.4, { at: [0, 0.2, -G.r] });
+      k.box('hullDark', G.length, 0.12, G.r * 2, { at: [0, 0.22, 0] });
+      for (const z of [-2.7, -0.9, 0.9, 2.7]) {
+        k.box('hull', G.length - 1.6, 0.62, 1.15, { at: [0, 0.6, z] });
+        k.box('rubber', G.length - 1.8, 0.05, 0.98, { at: [0, 0.92, z] });
+        const h = Math.abs(z) > 2 ? 2.75 : 3.7;
+        k.box('metal', G.length - 2, 0.1, 0.22, { at: [0, h, z] });
+      }
+    });
+  });
+  const gx = G.x - 4, gy = y(G.x, G.z);
+  const grow: any = uniform(1);
+  const lampMat = new THREE.MeshBasicNodeMaterial();
+  lampMat.colorNode = vec4(vec3(5.2, 3.3, 4.6).mul(grow), 1);
+  for (const z of [-2.7, -0.9, 0.9, 2.7]) {
+    const h = Math.abs(z) > 2 ? 2.68 : 3.63;
+    const l = new THREE.Mesh(boxGeo(G.length - 2.2, 0.04, 0.12), lampMat);
+    l.position.set(gx, gy + h, G.z + z);
+    group.add(l);
+  }
+  const crop = plants(9, [{ z: -2.7, y: 0.92, h: 0.55, hue: 0.27 }, { z: -0.9, y: 0.92, h: 1.0, hue: 0.31 }, { z: 0.9, y: 0.92, h: 0.42, hue: 0.24 }, { z: 2.7, y: 0.92, h: 0.75, hue: 0.33 }], G.length - 2);
+  crop.position.set(gx, gy, G.z);
+  group.add(crop);
+  const glass = new THREE.MeshPhysicalNodeMaterial({ color: 0xe8dfd2, roughness: 0.18, metalness: 0, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false });
+  const shell = new THREE.Mesh(vault(G.r, G.length), glass);
+  shell.position.set(gx, gy + 0.5, G.z);
+  shell.renderOrder = 2;
+  group.add(shell);
+  for (const s of [-1, 1]) {
+    const cap = new THREE.Mesh(new THREE.CircleGeometry(G.r, 32, 0, Math.PI), glass);
+    cap.position.set(gx + (s * G.length) / 2, gy + 0.5, G.z);
+    cap.rotation.y = (s * Math.PI) / 2;
+    cap.renderOrder = 2;
+    group.add(cap);
+  }
+
+  // 太陽電池の畑
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 9; j++) {
+    const x = -24 + j * 8.6 + (i % 2) * 2, z = -44 - i * 8.2;
+    if (r() < 0.02) continue;
+    put(x, z, 0, () => {
+      const g = boxGeo(7.2, 0.07, 3.4);
+      const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+      for (let v = 0; v < uv.count; v++) uv.setXY(v, uv.getX(v) * 2, uv.getY(v) * 2);
+      k.add('solar', g, { at: [0, 1.35, 0], rot: [0.5, 0, 0] });
+      for (const e of [-2.6, 2.6]) {
+        k.rod('metal', [e, -0.3, -0.9], [e, 1.8, -0.9], 0.06);
+        k.rod('metal', [e, -0.3, 0.9], [e, 0.85, 0.9], 0.06);
+      }
+    });
+  }
+
+  // 燃料製造装置とタンク
+  put(36, 34, -0.35, () => {
+    for (let i = 0; i < 3; i++) k.at({ at: [i * 5.2 - 5, 0, 0], rot: [UP, 0, 0] }, () => {
+      k.add('hull', latheGeo([[0.01, 0.5], [1.4, 0.8], [2.05, 1.6], [2.05, 6.4], [1.4, 7.2], [0.01, 7.5]], 40));
+      k.add('accent', latheGeo([[2.07, 3.6], [2.09, 3.6], [2.09, 4.2], [2.07, 4.2]], 40));
+      for (let j = 0; j < 4; j++) k.at({ rot: [0, 0, j * 1.5708 + 0.78] }, () => k.rod('metal', [1.9, 0, 1.8], [2.3, 0, -0.3], 0.1));
+    });
+    k.box('hull', 6.4, 3.1, 3.6, { at: [1, 1.75, 6.2] });
+    k.box('hullDark', 6.6, 0.35, 3.8, { at: [1, 0.3, 6.2] });
+    for (let i = 0; i < 3; i++) k.add('dark', tubeGeo(0.72, 0.72, 0.35, 24), { at: [-1.1 + i * 2.1, 3.4, 6.2], rot: [UP, 0, 0] });
+    for (let i = 0; i < 3; i++) k.rod('metal', [i * 5.2 - 5, 0.7, 1.2], [i * 2 - 1, 0.7, 4.5], 0.12, 10);
+    k.box('radiator', 0.1, 2.2, 5, { at: [5.4, 1.7, 6.2] });
+    k.box('window', 0.7, 0.4, 0.05, { at: [-0.8, 2.2, 8.02] });
+  });
+
+  // 氷を掘る櫓
+  put(58, 52, 0.4, () => {
+    for (const [a, b] of [[-1.7, -1.7], [1.7, -1.7], [1.7, 1.7], [-1.7, 1.7]] as const) k.rod('accent', [a, -0.3, b], [a * 0.28, 8.8, b * 0.28], 0.09, 8);
+    for (const h of [2.2, 4.4, 6.6]) {
+      const s = 1.7 * (1 - (h / 8.8) * 0.72);
+      const c = [[-s, -s], [s, -s], [s, s], [-s, s]] as const;
+      for (let i = 0; i < 4; i++) k.rod('accent', [c[i]![0], h, c[i]![1]], [c[(i + 1) % 4]![0], h, c[(i + 1) % 4]![1]], 0.05);
+    }
+    k.rod('metal', [0, -0.3, 0], [0, 8.9, 0], 0.12, 12);
+    k.box('hullDark', 1, 1.1, 1, { at: [0, 5.2, 0] });
+    k.box('hull', 2.6, 1.7, 1.9, { at: [3.6, 0.95, 0] });
+    k.box('silver', 1.7, 1.1, 1.4, { at: [3.4, 0.6, 3.2] });
+  });
+
+  // 物資の箱
+  for (let i = 0; i < 15; i++) {
+    const x = 17 + r() * 13, z = -23 + r() * 12;
+    put(x, z, r() * 3, () => k.box(r() < 0.6 ? 'hull' : r() < 0.5 ? 'accent' : 'hullDark', 1.2 + r() * 1.3, 1.1 + r() * 0.5, 1.2 + r(), { at: [0, 0.6, 0] }));
+  }
+  // 先に着いた無人の貨物着陸機
+  for (const [x, z] of [[96, 62], [122, 96]] as const) put(x, z, r() * 6, () => {
+    k.at({ rot: [UP, 0, 0] }, () => {
+      k.add('hull', latheGeo([[3.6, 2.2], [3.75, 2.6], [3.75, 8.2], [3.2, 9.6], [1.4, 10.7], [0.01, 10.9]], 48));
+      k.add('heat', latheGeo([[0.01, 1.75], [3.3, 1.85], [3.6, 2.2]], 48));
+      k.add('accent', latheGeo([[3.76, 6.6], [3.79, 6.6], [3.79, 7.1], [3.76, 7.1]], 48));
+      for (let j = 0; j < 4; j++) k.at({ rot: [0, 0, j * 1.5708] }, () => {
+        k.rod('metal', [3.4, 0, 2.6], [5.6, 0, 0.1], 0.16, 8);
+        k.rod('metal', [3.4, 0, 5], [5.6, 0, 0.1], 0.08, 8);
+        k.add('hullDark', latheGeo([[0.01, -0.1], [0.8, 0], [0.8, 0.12], [0.01, 0.2]], 20), { at: [5.6, 0, 0] });
+      });
+    });
+    k.box('hullDark', 2.6, 3, 0.2, { at: [0, 4.2, 3.72] });
+    k.box('metal', 2.4, 0.12, 5.4, { at: [0, 1.4, 6.1], rot: [0.5, 0, 0] });
+  });
+
+  // 着陸場。焼き固めた地面と誘導灯
+  const padMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
+  padMat.colorNode = Fn(() => {
+    const p: any = positionLocal;
+    const d: any = p.xz.length();
+    const n: any = mx_noise_float(p.mul(0.6)).mul(0.3).add(mx_noise_float(p.mul(3.1)).mul(0.2)).add(0.85);
+    const ring: any = d.sub(PAD.r * 0.62).abs().smoothstep(0.42, 0.34);
+    const burn: any = d.smoothstep(15, 2).mul(0.55).oneMinus();
+    return vec3(0.215, 0.145, 0.11).mul(n).mul(burn).add(vec3(0.62, 0.55, 0.47).mul(ring).mul(n).mul(0.75));
+  })();
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(PAD.r, PAD.r + 1.4, 0.7, 72), padMat);
+  disc.position.set(PAD.x, y(PAD.x, PAD.z) - 0.12, PAD.z);
+  disc.receiveShadow = true;
+  group.add(disc);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const x = PAD.x + Math.cos(a) * (PAD.r + 1.2), z = PAD.z + Math.sin(a) * (PAD.r + 1.2);
+    put(x, z, 0, () => {
+      k.rod('metal', [0, -0.2, 0], [0, 0.6, 0], 0.07);
+      k.add('lamp', new THREE.SphereGeometry(0.13, 8, 6), { at: [0, 0.66, 0] });
+    });
+  }
+
+  // 通路の杭と灯り
+  for (let i = 1; i < 9; i++) for (const s of [-1, 1]) {
+    const u = i / 9;
+    const x = 26 + (PAD.x - PAD.r - 30) * u, z = -x * 0.42 + s * 5.5;
+    put(x, z, 0, () => {
+      k.rod('accent', [0, -0.2, 0], [0, 1.1, 0], 0.03);
+      k.add('lamp', new THREE.SphereGeometry(0.06, 6, 5), { at: [0, 1.13, 0] });
+    });
+  }
+  // アンテナの台
+  put(DISH.x, DISH.z, 0, () => {
+    k.at({ rot: [UP, 0, 0] }, () => k.add('hull', latheGeo([[2.4, -0.4], [2.3, 0.6], [1.0, 1.0], [0.85, 4.6]], 36)));
+    k.box('hull', 3, 2.2, 2.2, { at: [4.6, 1.1, 0.8] });
+    k.box('window', 0.6, 0.4, 0.05, { at: [4.6, 1.5, 1.92] });
+  });
+  group.add(k.build());
+
+  const D = new Kit();
+  const bowl: [number, number][] = [];
+  for (let i = 0; i <= 14; i++) bowl.push([(i / 14) * 5.6, (i / 14) ** 2 * 1.9]);
+  D.add('radiator', latheGeo(bowl, 56));
+  D.add('metal', latheGeo([[5.55, 1.86], [5.72, 1.86], [5.72, 2.02], [5.55, 2.02]], 56));
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.5;
+    D.rod('metal', [Math.cos(a) * 4.4, Math.sin(a) * 4.4, 1.2], [0, 0, 4.7], 0.07);
+  }
+  D.add('hullDark', tubeGeo(0.36, 0.5, 0.7, 20), { at: [0, 0, 4.7] });
+  D.box('hullDark', 1.7, 1.7, 1.5, { at: [0, 0, -0.8] });
+  const dish = new THREE.Group();
+  dish.add(D.build());
+  dish.position.set(DISH.x, y(DISH.x, DISH.z) + 5.6, DISH.z);
+  dish.rotation.order = 'YXZ';
+  group.add(dish);
+
+  return { group, dish, setGrow: (v) => void (grow.value = v) };
+}
+
+export interface Rover {
+  group: THREE.Group;
+  wheels: THREE.Object3D[];
+}
+
+/** 与圧式の探査車。進行方向は +z、長さ約6.5 m */
+export function createRover(): Rover {
+  const k = new Kit();
+  k.at({ at: [0, 1.95, 0] }, () => {
+    k.add('hull', latheGeo([[1.05, -2.7], [1.42, -2.35], [1.5, -1.8], [1.5, 1.5], [1.34, 2.3], [0.95, 2.8], [0.01, 2.9]], 40), { scale: [1, 0.92, 1] });
+    k.add('hullDark', latheGeo([[0.01, -2.72], [1.05, -2.7]], 40), { scale: [1, 0.92, 1] });
+    k.box('dark', 1.95, 0.95, 0.2, { at: [0, 0.42, 2.18], rot: [-0.55, 0, 0] });
+    k.box('window', 1.75, 0.75, 0.24, { at: [0, 0.43, 2.19], rot: [-0.55, 0, 0] });
+    for (const s of [-1, 1]) {
+      k.box('dark', 0.12, 0.66, 1.05, { at: [s * 1.45, 0.3, 1.15] });
+      k.box('window', 0.16, 0.5, 0.86, { at: [s * 1.45, 0.3, 1.15] });
+      k.box('accent', 0.05, 0.2, 3.1, { at: [s * 1.49, -0.18, -0.35] });
+      k.box('metal', 0.22, 0.5, 1.9, { at: [s * 1.5, -0.62, -0.6] });
+      k.add('lamp', tubeGeo(0.15, 0.15, 0.1, 16), { at: [s * 0.72, 1.12, 2.1] });
+      k.add('lamp', tubeGeo(0.15, 0.15, 0.1, 16), { at: [s * 0.3, 1.2, 2.1] });
+    }
+    k.box('metal', 1.9, 0.09, 0.09, { at: [0, 1.12, 2.0] });
+    k.box('solar', 2.1, 0.05, 2.7, { at: [0, 1.46, -0.7] });
+    k.rod('metal', [0.85, 1.4, -2.1], [0.85, 3.2, -2.1], 0.03);
+    k.add('red', new THREE.SphereGeometry(0.06, 8, 6), { at: [0.85, 3.22, -2.1] });
+    k.box('hull', 1.5, 1.7, 0.3, { at: [0, 0.05, -2.75] });
+  });
+  k.box('hullDark', 2.1, 0.34, 5.2, { at: [0, 1.0, 0] });
+  const group = new THREE.Group();
+  const wheels: THREE.Object3D[] = [];
+  for (const s of [-1, 1]) for (const z of [-2.05, 0, 2.05]) {
+    k.rod('metal', [s * 0.9, 1.0, z], [s * 1.55, 0.64, z], 0.1, 8);
+    const w = new Kit();
+    w.at({ rot: [0, Math.PI / 2, 0] }, () => {
+      w.add('rubber', latheGeo([[0.52, -0.27], [0.62, -0.25], [0.645, 0], [0.62, 0.25], [0.52, 0.27]], 32));
+      w.add('metal', latheGeo([[0.1, -0.2], [0.5, -0.14], [0.52, -0.27], [0.52, 0.27], [0.5, 0.14], [0.1, 0.2]], 24));
+      for (let i = 0; i < 20; i++) w.at({ rot: [0, 0, (i / 20) * Math.PI * 2] }, () => w.box('rubber', 0.05, 0.05, 0.5, { at: [0.645, 0, 0] }));
+    });
+    const g = w.build();
+    g.position.set(s * 1.62, 0.65, z);
+    group.add(g);
+    wheels.push(g);
+  }
+  group.add(k.build());
+  return { group, wheels };
+}
+
+export interface Astronaut {
+  group: THREE.Group;
+  /** 歩く動き。phase は歩幅の位相、amount は動きの大きさ */
+  pose(phase: number, amount: number): void;
+}
+
+/** 船外活動服の乗員。身長約1.85 m、正面は +z */
+export function createAstronaut(accent = true): Astronaut {
+  const group = new THREE.Group();
+  const cap = (r: number, l: number) => new THREE.CapsuleGeometry(r, l, 6, 14);
+  const body = new Kit();
+  body.add('fabric', cap(0.235, 0.34), { at: [0, 1.22, 0], scale: [1.08, 1, 0.84] });
+  body.box('hull', 0.5, 0.68, 0.24, { at: [0, 1.29, -0.27] });
+  body.box('hullDark', 0.34, 0.1, 0.18, { at: [0, 1.68, -0.24] });
+  body.box('hullDark', 0.24, 0.17, 0.09, { at: [0, 1.24, 0.21] });
+  body.box('lamp', 0.05, 0.03, 0.02, { at: [0.05, 1.28, 0.262] });
+  body.add('metal', new THREE.TorusGeometry(0.155, 0.022, 8, 24), { at: [0, 1.52, 0.01], rot: [Math.PI / 2, 0, 0] });
+  body.add('hull', new THREE.SphereGeometry(0.185, 24, 18), { at: [0, 1.69, 0] });
+  body.add('gold', new THREE.SphereGeometry(0.162, 24, 16, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.26, Math.PI * 0.42), { at: [0, 1.69, 0.038], scale: [1.02, 1, 1] });
+  for (const s of [-1, 1]) body.box('lamp', 0.05, 0.035, 0.05, { at: [s * 0.175, 1.79, 0.07] });
+  group.add(body.build());
+  const limb = (x: number, y: number, parts: (k: Kit) => void, lower: (k: Kit) => void, len: number) => {
+    const j = new THREE.Group();
+    j.position.set(x, y, 0);
+    const a = new Kit();
+    parts(a);
+    j.add(a.build());
+    const b = new THREE.Group();
+    b.position.y = -len;
+    const c = new Kit();
+    lower(c);
+    b.add(c.build());
+    j.add(b);
+    group.add(j);
+    return [j, b] as const;
+  };
+  const legs = [-1, 1].map((s) => limb(s * 0.125, 0.95,
+    (k) => k.add('fabric', cap(0.112, 0.27), { at: [0, -0.2, 0] }),
+    (k) => {
+      k.add('fabric', cap(0.098, 0.24), { at: [0, -0.17, 0] });
+      if (accent) k.add('accent', new THREE.CylinderGeometry(0.104, 0.104, 0.05, 16), { at: [0, -0.05, 0] });
+      k.box('rubber', 0.17, 0.13, 0.32, { at: [0, -0.42, 0.045] });
+    }, 0.45));
+  const arms = [-1, 1].map((s) => limb(s * 0.3, 1.43,
+    (k) => k.add('fabric', cap(0.083, 0.2), { at: [s * 0.03, -0.14, 0] }),
+    (k) => {
+      k.add('fabric', cap(0.074, 0.18), { at: [s * 0.03, -0.12, 0] });
+      k.add('hullDark', new THREE.SphereGeometry(0.075, 12, 10), { at: [s * 0.03, -0.3, 0.015] });
+    }, 0.3));
+  const pose = (p: number, m: number) => {
+    legs.forEach(([a, b], i) => {
+      const s = Math.sin(p + i * Math.PI);
+      a.rotation.x = -s * 0.5 * m;
+      b.rotation.x = Math.max(0, Math.sin(p + i * Math.PI - 1.2)) * 0.85 * m + 0.05;
+    });
+    arms.forEach(([a, b], i) => {
+      a.rotation.x = Math.sin(p + i * Math.PI) * 0.42 * m;
+      a.rotation.z = (i ? 1 : -1) * 0.16;
+      b.rotation.x = -0.35 - 0.25 * m;
+    });
+  };
+  pose(0, 0);
+  return { group, pose };
+}

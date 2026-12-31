@@ -1,0 +1,183 @@
+import * as THREE from 'three/webgpu';
+import { ease, lerp, ramp, smooth, track } from '../core/math';
+import { DISH, GREENHOUSE } from '../objects/base';
+import { PAD } from '../objects/terrain';
+import { marsSite, restHeight, type MarsSite } from './site';
+import { TourScene, type Shot } from './types';
+
+/** 場面6: 火星滞在。基地の朝、温室、氷の採掘、合の通信、砂嵐、青い夕焼け */
+export class StayScene extends TourScene {
+  private site!: MarsSite;
+
+  async load(): Promise<void> {
+    this.site = await marsSite(this.ctx);
+  }
+
+  override get views(): THREE.Scene[] {
+    return [this.site.scene];
+  }
+
+  override get active(): THREE.Scene {
+    return this.site.scene;
+  }
+
+  private readonly camA = track([[0, 74, 21, 66], [12, 40, 13, 60], [22, 6, 9, 52]]);
+  private readonly camB = track([[22, -52, 3.4, 30], [38, -34, 2.6, 25.5]]);
+  private readonly camE = track([[74, -34, 3.1, 42], [90, -22, 3.4, 40]]);
+  private readonly camF = track([[90, 40, 4, 40], [110, 28, 7, 56]]);
+
+  /** 探査車の道のり。基地の南をゆるく曲がる */
+  private drive(site: MarsSite, u: number): void {
+    const at = (s: number) => new THREE.Vector3(-20 + s, 0, 62 + 13 * Math.sin(s * 0.035) - s * 0.12);
+    const p = at(u), q = at(u + 1.5);
+    const g = site.rover.group;
+    p.y = site.field.at(p.x, p.z);
+    q.y = site.field.at(q.x, q.z);
+    const n = site.field.normal(p.x, p.z, 1.4);
+    const f = q.sub(p).normalize();
+    const side = new THREE.Vector3().crossVectors(n, f).normalize();
+    g.position.copy(p);
+    g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, n, new THREE.Vector3().crossVectors(side, n)));
+    for (const w of site.rover.wheels) w.rotation.x = u / 0.65;
+  }
+
+  private stand(site: MarsSite, i: number, x: number, z: number, yaw: number, phase = 0, amount = 0): void {
+    const c = site.crew[i]!;
+    c.group.visible = true;
+    c.group.position.set(x, site.field.at(x, z) + 0.02 + Math.abs(Math.cos(phase)) * 0.05 * amount, z);
+    c.group.rotation.y = yaw;
+    c.pose(phase, amount);
+  }
+
+  update(t: number): Shot {
+    const { site } = this;
+    const s = this.shot;
+    const f = site.field;
+    const floor = (x: number, z: number) => f.at(x, z) + 0.7;
+    s.floor = floor;
+    s.near = 0.3;
+    s.far = 100_000;
+    s.bloom = 0.3;
+    s.shake = 0;
+    s.control = 'orbit';
+    s.pitch = [-0.25, 1.3];
+    s.up.set(0, 1, 0);
+    let fade = 0;
+    for (const c of [0, 22, 38, 56, 74, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
+    s.fade = ease(fade);
+
+    site.lander.body.visible = true;
+    site.lander.body.position.set(PAD.x, restHeight(site), PAD.z);
+    site.lander.body.rotation.set(0, 0.6, 0);
+    site.lander.setLegs(1);
+    site.lander.plumes.group.visible = false;
+    site.blast.mesh.visible = false;
+    site.storm.mesh.visible = false;
+    site.trail.mesh.visible = false;
+    site.trail.time.value = site.storm.time.value = t;
+    site.crew.forEach((c) => (c.group.visible = false));
+    site.sky.brightness.value = 0;
+    site.scene.environmentIntensity = 0.4;
+    site.base.setGrow(1);
+    site.base.dish.rotation.set(-0.7, 2.2, 0);
+    this.drive(site, 20);
+
+    const focus = new THREE.Vector3(-8, 0, 8);
+    if (t < 22) {
+      // 朝の基地
+      site.air.set(lerp(19, 33, t / 22), 112, 0, focus);
+      this.drive(site, lerp(4, 62, t / 22));
+      site.trail.mesh.visible = true;
+      this.stand(site, 0, 15.5 - t * 0.32, 9.5 + t * 0.1, -1.3, t * 4.6, 1);
+      this.stand(site, 1, 17.4 - t * 0.31, 10.8 + t * 0.1, -1.3, t * 4.4 + 1, 1);
+      s.cut = 0;
+      this.camA(t, s.position);
+      s.target.set(lerp(-4, -16, t / 22), 3, lerp(4, 6, t / 22));
+      s.fov = 44;
+      s.exposure = 0.95;
+    } else if (t < 38) {
+      // 温室のそば
+      site.air.set(30, 215, 0, focus);
+      s.cut = 1;
+      this.camB(t, s.position);
+      s.position.y += f.at(s.position.x, s.position.z);
+      s.target.set(GREENHOUSE.x - 4 + (t - 22) * 0.25, 2.1 + f.at(GREENHOUSE.x, GREENHOUSE.z), GREENHOUSE.z);
+      s.fov = 46;
+      s.exposure = 0.95;
+      this.stand(site, 0, -31 + (t - 22) * 0.16, 25.2, -1.2 + 0.0, t * 3.6, 0.7);
+    } else if (t < 56) {
+      // 氷の採掘と探査車
+      const u = t - 38;
+      site.air.set(24, 250, 0.03, new THREE.Vector3(56, 0, 56));
+      const g = site.rover.group;
+      const x = lerp(16, 50, ease(ramp(u, 0, 13))), z = 66;
+      g.position.set(x, f.at(x, z), z);
+      const n = f.normal(x, z, 1.4), fwd = new THREE.Vector3(1, 0, 0);
+      const side = new THREE.Vector3().crossVectors(n, fwd).normalize();
+      g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, n, new THREE.Vector3().crossVectors(side, n)));
+      for (const w of site.rover.wheels) w.rotation.x = x / 0.65;
+      site.trail.mesh.visible = u < 13;
+      site.trail.gain.value = smooth(u, 0, 1) * (1 - smooth(u, 10, 13));
+      this.stand(site, 0, 61.5, 56.5, -2.3, 0.3, 0.15);
+      this.stand(site, 1, 57.5, 57.4, 2.6, Math.sin(t * 1.4), 0.35);
+      s.cut = 2;
+      s.position.set(lerp(72, 66, u / 18), 0, lerp(78, 74, u / 18));
+      s.position.y = f.at(s.position.x, s.position.z) + 2.1;
+      s.target.set(lerp(50, 57, ease(u / 18)), f.at(57, 54) + 2.6, 56);
+      s.fov = 48;
+      s.exposure = 0.95;
+    } else if (t < 74) {
+      // 443日目。太陽の向こうの地球へ、日没のアンテナが向く
+      const u = (t - 56) / 18;
+      const el = lerp(9, 3, u);
+      site.air.set(el, 268, 0, new THREE.Vector3(DISH.x, 0, DISH.z));
+      site.base.dish.rotation.set(-(el + 1.2) * THREE.MathUtils.DEG2RAD, (-92 + 180 + 180) * THREE.MathUtils.DEG2RAD, 0);
+      this.stand(site, 0, -39.5, -20.5, -1.6, 0, 0);
+      s.cut = 3;
+      s.position.set(lerp(-22, -25, u), 0, lerp(-17, -20, u));
+      s.position.y = f.at(s.position.x, s.position.z) + 1.9;
+      s.target.set(DISH.x, f.at(DISH.x, DISH.z) + 5.2, DISH.z + lerp(1, 0, u));
+      s.fov = 46;
+      s.exposure = 1.25;
+    } else if (t < 90) {
+      // 砂嵐
+      const k = smooth(t, 74, 82);
+      site.air.set(38, 200, lerp(0.62, 0.95, k), focus);
+      site.storm.mesh.visible = true;
+      site.storm.gain.value = lerp(0.5, 1.15, k);
+      site.base.setGrow(0.55);
+      s.cut = 4;
+      this.camE(t, s.position);
+      s.position.y += f.at(s.position.x, s.position.z) - 0.6;
+      s.target.set(-14, 3.2 + f.at(-14, 10), 10);
+      s.fov = 46;
+      s.exposure = lerp(1.25, 1.7, k);
+      s.bloom = 0.6;
+      s.shake = 0.012;
+    } else {
+      // 最後の夕暮れ
+      const u = (t - 90) / 20;
+      site.air.set(lerp(5.5, -1.6, u), 262, 0, new THREE.Vector3(24, 0, 40));
+      site.sky.brightness.value = 0.35 * smooth(u, 0.7, 1);
+      site.base.setGrow(1);
+      const x = 21, z = 44;
+      this.stand(site, 0, x, z, -1.72);
+      this.stand(site, 1, x - 0.3, z + 1.15, -1.62);
+      this.stand(site, 2, x + 0.35, z - 1.2, -1.78);
+      s.cut = 5;
+      this.camF(t, s.position);
+      s.position.set(lerp(27.5, 31, u), 0, lerp(45.2, 47, u));
+      s.position.y = f.at(s.position.x, s.position.z) + lerp(1.35, 2.3, u);
+      s.target.set(lerp(12, 4, u), f.at(x, z) + 2.1, lerp(42.8, 41, u));
+      s.fov = 42;
+      s.exposure = lerp(1.35, 1.9, u);
+      s.bloom = 0.4;
+    }
+    if (t >= 38 || t < 22) site.trail.gain.value ||= 1;
+    return s;
+  }
+
+  override beforeRender(camera: THREE.PerspectiveCamera): void {
+    this.site.prepare(camera);
+  }
+}
