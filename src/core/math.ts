@@ -50,3 +50,11 @@ export function curve(keys: readonly (readonly [number, number])[]) {
   const tmp = new THREE.Vector3();
   return (t: number) => f(t, tmp).x;
 }
+
+let slice = 0;
+/** 長い準備の途中で画面の更新に順番を譲る。前に譲ってから数ミリ秒しかたっていなければ何もしない */
+export async function breathe(ms = 7): Promise<void> {
+  if (performance.now() - slice < ms) return;
+  await new Promise((r) => setTimeout(r));
+  slice = performance.now();
+}

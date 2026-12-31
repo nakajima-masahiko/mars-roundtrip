@@ -11,6 +11,9 @@
 | `moon.jpg` | USGS / NASA / GSFC / Arizona State University「Lunar LRO LROC WAC Global Morphology Mosaic 100m」 | パブリックドメイン | 縮小、明るさの調整 |
 | `stars.bin` | npm の `d3-celestial` に同梱の `stars.8.json` のうち7等級まで | BSD 3-Clause License（Olaf Frohn） | 方向、等級、色指数だけを8バイトにまとめた |
 | `milkyway.jpg` | 自作（銀河面に沿った手続き生成） | 自作 | なし |
+| `public/stills/`、`public/icons/` | 自作（この作品の画面と図形） | 自作 | 縮小 |
+
+音と音楽は録音を使わず、`src/core/sound.ts` でその場で合成しています。
 
 USGS の原本は `https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/` で配布されている `Mars_Viking_ClrMosaic_global_925m.tif`、`Mars_MGS_MOLA_DEM_mosaic_global_463m.tif`、`Lunar_LRO_LROC-WAC_Mosaic_global_100m_June2013.tif` です。
 

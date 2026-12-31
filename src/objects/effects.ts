@@ -107,6 +107,8 @@ export interface DustSpec {
   /** 粒子の位置（m）、大きさ、濃さを、番号ごとの乱数と時刻から決める */
   motion: (rand: N, time: N) => { position: N; size: N; alpha: N };
   additive?: boolean;
+  /** 地面の高さ。粒子と地面が交わる線が見えないように、近くで薄くする */
+  ground?: number;
   /** 太陽の側を明るくする強さ */
   light?: N;
 }
@@ -135,9 +137,11 @@ export class Particles {
     const alpha: N = varying(float(0), 'vPartAlpha');
     const seed: N = varying(a.xy, 'vPartSeed');
     const corner: N = varying((positionGeometry as N).xy, 'vPartCorner');
+    const lift: N = varying(float(1), 'vPartLift');
     mat.vertexNode = Fn(() => {
       const m = s.motion(a, this.time);
       alpha.assign(m.alpha);
+      if (s.ground !== undefined) lift.assign(m.position.y.sub(s.ground).div(m.size).add((positionGeometry as N).y));
       const v: N = (cameraViewMatrix as N).mul(vec4(m.position, 1)).toVar();
       // カメラの目前にある粒子は消して、画面が埋まるのを防ぐ
       alpha.mulAssign(smoothstep(m.size.mul(0.4), m.size.mul(1.6), v.z.negate()));
@@ -148,7 +152,7 @@ export class Particles {
       const d: N = corner.length();
       const n: N = mx_noise_float(vec3(corner.mul(1.7).add(seed.mul(40)), seed.x.mul(9))).mul(0.5).add(mx_noise_float(vec3(corner.mul(4).add(seed.mul(70)), 0)).mul(0.25));
       const shape: N = smoothstep(1, 0.05, d.add(n.mul(0.55)));
-      const o: N = shape.mul(alpha).mul(s.opacity).mul(this.gain).clamp(0, 1);
+      const o: N = shape.mul(s.ground === undefined ? float(1) : smoothstep(0, 0.7, lift)).mul(alpha).mul(s.opacity).mul(this.gain).clamp(0, 1);
       const shade: N = n.mul(0.35).add(1).add(corner.y.mul(0.18));
       const c: N = vec3(...s.color).mul(shade).mul(s.light ?? 1);
       return s.additive ? vec4(c.mul(o), 1) : vec4(c, o);

@@ -37,7 +37,7 @@ export class ReturnScene extends SpaceScene {
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
     const [day, mask] = await Promise.all([assets.texture('earth_day'), assets.texture('earth_mask'), this.loadSky()]);
-    this.earth = createEarth(day, mask, quality.atmosphereSteps);
+    this.earth = createEarth(day, mask, quality.atmosphereSteps, quality.level !== 'low');
     this.earth.mesh.scale.setScalar(R);
     this.planets = [this.earth];
     this.ship = createShip();

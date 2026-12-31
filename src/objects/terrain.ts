@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, cameraPosition, float, mix, normalMap, positionWorld, smoothstep, texture, varying, vec2, vec3 } from 'three/tsl';
-import { clamp, ease, rng, smooth } from '../core/math';
+import { breathe, clamp, ease, rng, smooth } from '../core/math';
 import type { Quality } from '../core/quality';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -30,7 +30,8 @@ export class HeightField {
   private readonly data: Int16Array;
   private readonly zero: number;
   private readonly noise = lattice(4);
-  private readonly craters: { x: number; z: number; r: number }[] = [];
+  /** 500 m のます目ごとの、影響が及ぶクレーター */
+  private readonly craters = new Map<number, { x: number; z: number; r: number }[]>();
 
   constructor(buffer: ArrayBuffer) {
     this.data = new Int16Array(buffer);
@@ -39,9 +40,18 @@ export class HeightField {
       const a = r() * Math.PI * 2;
       const d = 190 + 3600 * r() ** 0.8;
       const c = { x: Math.cos(a) * d, z: Math.sin(a) * d, r: 5 + 60 * r() ** 4 + d * 0.004 };
-      if (Math.hypot(c.x - PAD.x, c.z - PAD.z) > PAD.r + c.r * 3 && d > 150 + c.r * 2.5) this.craters.push(c);
+      if (Math.hypot(c.x - PAD.x, c.z - PAD.z) > PAD.r + c.r * 3 && d > 150 + c.r * 2.5) this.place(c);
     }
     this.zero = this.dem(0, 0);
+  }
+
+  private place(c: { x: number; z: number; r: number }): void {
+    const R = c.r * 3, cell = (v: number) => Math.floor(v / 500);
+    for (let i = cell(c.x - R); i <= cell(c.x + R); i++) for (let j = cell(c.z - R); j <= cell(c.z + R); j++) {
+      const key = i * 4096 + j, list = this.craters.get(key);
+      if (list) list.push(c);
+      else this.craters.set(key, [c]);
+    }
   }
 
   private dem(x: number, z: number): number {
@@ -69,7 +79,7 @@ export class HeightField {
     // 遠くの山肌には大きめの凹凸
     const far = smooth(d, 2500, 9000);
     if (far > 0) b += far * (n(x * 0.0017, z * 0.0017) * 34 + n(x * 0.0052, z * 0.0052) * 13);
-    for (const c of this.craters) {
+    for (const c of (d < 6000 && this.craters.get(Math.floor(x / 500) * 4096 + Math.floor(z / 500))) || []) {
       const q = Math.hypot(x - c.x, z - c.z) / c.r;
       if (q > 3) continue;
       const bowl = q < 1 ? -0.34 * (1 - q * q) + 0.1 * q ** 6 : 0.1 * Math.exp(-(q - 1) * 3.1);
@@ -173,13 +183,21 @@ function craterTile(size: number): THREE.DataTexture {
     add(r() * size, r() * size, R, (d) => a * (0.5 + 0.5 * Math.cos((d / R) * Math.PI)));
   }
   for (let i = 0; i < 210; i++) {
-    const R = 1.4 + 24 * r() ** 9 + 2.6 * r() ** 2;
+    const R = 2 + 24 * r() ** 9 + 3 * r() ** 2;
     const fresh = 0.35 + 0.65 * r(), p = r() * 7;
     add(r() * size, r() * size, R * 2.2, (d, a) => {
       const q = (d / R) * (1 + 0.06 * Math.sin(a * 3 + p) + 0.04 * Math.sin(a * 7 + p * 2));
       const z = q < 1 ? -0.3 + 0.42 * q ** 2.6 : 0.12 * Math.exp(-(q - 1) * 4.2) * smooth(2.2 - q, 0, 0.6);
       return z * R * fresh * 0.9;
     });
+  }
+  // 画素の角が見えないように、少しぼかす
+  for (let pass = 0; pass < 2; pass++) {
+    const c = h.slice();
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const row = y * size, up = ((y + size - 1) % size) * size, dn = ((y + 1) % size) * size, l = (x + size - 1) % size, r1 = (x + 1) % size;
+      h[row + x] = c[row + x]! * 0.36 + (c[row + l]! + c[row + r1]! + c[up + x]! + c[dn + x]!) * 0.16;
+    }
   }
   const out = new Uint8Array(size * size * 4);
   const at = (x: number, y: number) => h[((y + size) % size) * size + ((x + size) % size)]!;
@@ -205,7 +223,7 @@ function craterTile(size: number): THREE.DataTexture {
 export const SOIL: [number, number, number] = [0.385, 0.2, 0.108];
 
 /** 基地を中心に、遠くほど粗くなる円形の格子 */
-export function createGround(field: HeightField, quality: Quality): THREE.Mesh {
+export async function createGround(field: HeightField, quality: Quality): Promise<THREE.Mesh> {
   const rings = quality.level === 'high' ? 330 : 230;
   const sectors = quality.level === 'high' ? 420 : 288;
   const r0 = 3, r1 = 57_500;
@@ -213,6 +231,7 @@ export function createGround(field: HeightField, quality: Quality): THREE.Mesh {
   const nor = new Float32Array(pos.length);
   const worn = new Float32Array((rings + 1) * sectors);
   for (let i = 0; i <= rings; i++) {
+    await breathe();
     const r = i === 0 ? 0 : r0 * Math.pow(r1 / r0, (i - 1) / (rings - 1));
     for (let j = 0; j < sectors; j++) {
       const a = ((j + (i % 2) * 0.5) / sectors) * Math.PI * 2;
@@ -244,7 +263,9 @@ export function createGround(field: HeightField, quality: Quality): THREE.Mesh {
   for (let i = 0; i < uv.length / 2; i++) uv.set([pos[i * 3]!, -pos[i * 3 + 2]!], i * 2);
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 
-  const tile = groundTile(quality.level === 'low' ? 512 : 1024);
+  await breathe();
+  const tile = groundTile(quality.level === 'high' ? 1024 : 512);
+  await breathe();
   const spots = mottle(256);
   const mat = new THREE.MeshLambertNodeMaterial();
   const p: N = positionWorld;
@@ -255,7 +276,9 @@ export function createGround(field: HeightField, quality: Quality): THREE.Mesh {
     return texture(tile, vec2(p.x.mul(c).sub(p.z.mul(n)), p.x.mul(-n).sub(p.z.mul(c))).div(s)) as N;
   };
   const fine = tex(5.3, 0.4), mid = tex(37, 1.1);
+  await breathe();
   const pits = craterTile(512);
+  await breathe();
   const aerial = (s: number, r: number): N => {
     const c = Math.cos(r), n = Math.sin(r);
     return texture(pits, vec2(p.x.mul(c).sub(p.z.mul(n)), p.x.mul(-n).sub(p.z.mul(c))).div(s)) as N;
@@ -313,7 +336,7 @@ function rockGeometry(seed: number, detail: number): THREE.BufferGeometry {
 }
 
 /** 岩。大きさは小さいものほど多い */
-export function createRocks(field: HeightField, density: number): THREE.Group {
+export async function createRocks(field: HeightField, density: number): Promise<THREE.Group> {
   const group = new THREE.Group();
   const mat = new THREE.MeshLambertNodeMaterial();
   const p: N = positionWorld;
@@ -325,12 +348,13 @@ export function createRocks(field: HeightField, density: number): THREE.Group {
   const r = rng(12);
   const sets = [
     { detail: 3, count: 620, near: 8, far: 260, min: 0.2, max: 2.1, shadow: true },
-    { detail: 2, count: 6500, near: 6, far: 330, min: 0.06, max: 0.5, shadow: false },
-    { detail: 2, count: 2200, near: 200, far: 2600, min: 0.8, max: 6, shadow: false },
+    { detail: 1, count: 6500, near: 6, far: 330, min: 0.06, max: 0.5, shadow: false },
+    { detail: 1, count: 2200, near: 200, far: 2600, min: 0.8, max: 6, shadow: false },
   ];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
-  sets.forEach((s, k) => {
+  for (const [k, s] of sets.entries()) {
     for (let variant = 0; variant < 3; variant++) {
+      await breathe();
       const n = Math.round((s.count * density) / 3);
       const mesh = new THREE.InstancedMesh(rockGeometry(100 + k * 10 + variant * 3, s.detail), mat, n);
       let i = 0, guard = 0;
@@ -354,6 +378,6 @@ export function createRocks(field: HeightField, density: number): THREE.Group {
       mesh.frustumCulled = false;
       group.add(mesh);
     }
-  });
+  }
   return group;
 }

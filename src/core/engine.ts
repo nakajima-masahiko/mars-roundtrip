@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, float, hash, mix, pass, renderOutput, screenCoordinate, screenUV, uniform, vec3, vec4 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import type { Shot } from '../scenes/types';
+import { Pacer } from './pacer';
 import type { Quality } from './quality';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -16,7 +17,7 @@ export class Engine {
   private readonly fade = uniform(0);
   private readonly grain = uniform(0);
   private ratio = 1;
-  private frames: number[] = [];
+  private readonly pacer = new Pacer();
   private settle = 0;
   /** 撮影用。画面の代わりにここへ描く（画面への WebGPU 表示ができない検証環境のため） */
   private offscreen: THREE.RenderTarget | null = null;
@@ -77,19 +78,33 @@ export class Engine {
   adapt(ms: number): boolean {
     this.settle++;
     if (this.settle < 40 || ms > 400) return false;
-    this.frames.push(ms);
-    if (this.frames.length < 45) return false;
-    const mid = [...this.frames].sort((a, b) => a - b)[22]!;
-    this.frames.length = 0;
     const max = Math.min(devicePixelRatio || 1, this.quality.maxPixelRatio);
-    const before = this.ratio;
-    if (mid > 27) this.ratio = Math.max(0.6, this.ratio * (mid > 45 ? 0.72 : 0.86));
-    else if (mid < 12 && this.ratio < max) this.ratio = Math.min(max, this.ratio * 1.08);
-    return Math.abs(before - this.ratio) > 0.01;
+    const next = this.pacer.push(ms, this.ratio, max);
+    if (Math.abs(next - this.ratio) < 0.01) return false;
+    this.ratio = next;
+    return true;
   }
 
-  compile(scene: THREE.Scene): Promise<void> {
-    return this.renderer.compileAsync(scene, this.camera) as unknown as Promise<void>;
+  /**
+   * 場面のシェーダーと素材を先に用意する。本番と同じ描画先を使い、いまは隠れている物も含めるので、
+   * カットが変わった瞬間に引っかからない。
+   */
+  async compile(scene: THREE.Scene): Promise<void> {
+    const hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = [];
+    scene.traverse((o) => {
+      if (!o.visible && !(o as THREE.Light).isLight) hidden.push(o);
+      if (o.frustumCulled) culled.push(o);
+    });
+    hidden.forEach((o) => (o.visible = true));
+    culled.forEach((o) => (o.frustumCulled = false));
+    const before = this.scenePass.scene;
+    this.scenePass.scene = scene;
+    // 対象の一覧はこの呼び出しの中で作られるので、待つ前に元へ戻してよい
+    const done: Promise<void> = this.scenePass.compileAsync(this.renderer);
+    this.scenePass.scene = before;
+    hidden.forEach((o) => (o.visible = false));
+    culled.forEach((o) => (o.frustumCulled = true));
+    await done;
   }
 
   render(scene: THREE.Scene, shot: Shot, time: number): void {
