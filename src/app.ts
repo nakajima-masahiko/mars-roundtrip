@@ -18,7 +18,7 @@ export class App {
   /** 火星の基地を自分で歩いているとき。旅の時刻は止まる */
   walk: Walk | null = null;
   onFrame: (p: TourPoint, day: number, shot: Shot | null, scene: TourScene | null) => void = () => {};
-  onWalk: () => void = () => {};
+  onWalk: (w: Walk) => void = () => {};
   onError: (e: unknown) => void = () => {};
   private scenes = new Map<SceneId, { promise: Promise<TourScene>; ready?: TourScene }>();
   /** 再生中のフレーム時間の平均（ミリ秒） */
@@ -128,7 +128,7 @@ export class App {
     this.view.apply(shot, camera, dt, false, innerWidth / innerHeight);
     scene.beforeRender(camera);
     this.engine.render(scene.active, shot, this.clock);
-    this.onWalk();
+    this.onWalk(w);
   }
 
   draw(dt: number): void {

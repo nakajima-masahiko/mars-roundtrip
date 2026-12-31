@@ -3,6 +3,7 @@ import { STORIES } from './stories';
 import { Stroll } from './stroll';
 import './style.css';
 import type { App } from '../app';
+import type { Walk } from '../core/walk';
 import { phrases } from './phrase';
 import { CHAPTERS, DURATION, captionAt, locate, type TourPoint } from '../core/tour';
 import { telemetry } from '../orbit/mission';
@@ -258,6 +259,10 @@ export class UI {
     } finally {
       document.body.classList.remove('readying');
     }
+  }
+
+  strolling(w: Walk): void {
+    this.stroll?.tell(w);
   }
 
   private endWalk(): void {

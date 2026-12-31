@@ -301,6 +301,22 @@ export class Sound {
     }
   }
 
+  /** 砂を踏む足音。宇宙服の中では、低くこもって聞こえる */
+  foot(force: number): void {
+    if (!this.g || !this.enabled) return;
+    const { ctx, master, noise } = this.g, now = ctx.currentTime, len = 0.14 + 0.16 * force;
+    const e = ctx.createGain(), f = ctx.createBiquadFilter(), s = ctx.createBufferSource();
+    e.gain.setValueAtTime(0, now);
+    e.gain.linearRampToValueAtTime(0.42 * force, now + 0.018);
+    e.gain.exponentialRampToValueAtTime(1e-4, now + len);
+    f.type = 'lowpass';
+    f.frequency.value = 330 + 120 * Math.random();
+    s.buffer = noise;
+    s.connect(f).connect(e).connect(master);
+    s.start(now, Math.random());
+    s.stop(now + len);
+  }
+
   private hit(kind: 'thump' | 'clunk' | 'splash', now: number): void {
     const { ctx, master, noise } = this.g!;
     const e = ctx.createGain();

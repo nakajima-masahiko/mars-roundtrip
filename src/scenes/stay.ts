@@ -234,6 +234,9 @@ export class StayScene extends TourScene {
     s.exposure = 0.86;
   }
 
+  /** 見回りの人が歩いた時間と、最後に描いた時刻 */
+  private patrol = 0;
+  private seen = 0;
   private footing: Promise<Ground> | undefined;
 
   /** 自分で歩くときの足場を用意する。建物の形から、通れない場所を調べる */
@@ -273,10 +276,23 @@ export class StayScene extends TourScene {
     this.drive(site, 20);
     site.trail.mesh.visible = false;
     site.base.setDrill(c);
-    const a = c * 0.14;
-    this.stand(site, 0, 13 + Math.cos(a) * 7, 32 + Math.sin(a) * 7, -a, c * 2.7, 0.7);
+    // 見回りの一人は、歩く人が近くに来ると立ち止まる
+    const post = (a: number) => [13 + Math.cos(a) * 7, 32 + Math.sin(a) * 7] as const;
+    const close = (x: number, z: number, r: number) => w.indoors ? 0 : 1 - smooth(Math.hypot(w.x - x, w.z - z), r * 0.75, r);
+    this.patrol += Math.min(0.1, Math.max(0, c - this.seen)) * (1 - close(...post(this.patrol * 0.14), 6.5));
+    this.seen = c;
+    const a = this.patrol * 0.14, halt = close(...post(a), 6.5);
+    this.stand(site, 0, ...post(a), -a, this.patrol * 2.7, 0.7 * (1 - halt));
     this.stand(site, 1, 57.5, 57.4, 2.6, Math.sin(c * 1.4), 0.35);
     this.stand(site, 2, -39.5, -20.5, -1.6, Math.sin(c * 0.3) * 0.4, 0.15);
+    // こちらを向いて、手を振る
+    for (const i of [0, 1, 2]) {
+      const { group } = site.crew[i]!, p = group.position, k = i ? close(p.x, p.z, 9) : halt;
+      if (k <= 0) continue;
+      const to = Math.atan2(w.x - p.x, w.z - p.z) - group.rotation.y;
+      group.rotation.y += Math.atan2(Math.sin(to), Math.cos(to)) * k;
+      site.crew[i]!.wave(c, k * smooth(Math.sin(c * 0.5), -0.5, 0.1));
+    }
     const [g0, g1] = site.gardeners as [Crew, Crew], gy = f.at(GREENHOUSE.x, GREENHOUSE.z) + 0.28;
     g0.group.visible = g1.group.visible = site.harvest.tomato.visible = site.harvest.basket.visible = true;
     g0.group.position.set(GREENHOUSE.x - 5, gy, GREENHOUSE.z + 0.06);

@@ -1,6 +1,7 @@
 import type { App } from '../app';
 import { Walk, type Hour } from '../core/walk';
 import type { StayScene } from '../scenes/stay';
+import { phrases } from './phrase';
 
 interface Spot {
   name: string;
@@ -16,6 +17,19 @@ const SPOTS: readonly Spot[] = [
   { name: '氷の櫓', at: [66, 65], look: [59, 53] },
   { name: 'アンテナ', at: [-31, -13], look: [-46, -26] },
   { name: '着陸船', at: [146, -52], look: [165, -70] },
+];
+/** 近づくと読める、もののはなし。[x, z, 近さ(m), 文] */
+const NOTES: readonly (readonly [number, number, number, string])[] = [
+  [-34, 17, 14, '温室。葉物と豆とトマトが、膜1枚で火星の外気と隔てられて育ちます。'],
+  [58, 52, 18, '氷を掘る櫓。地面の下の氷は、水と空気と、帰りの燃料になります。'],
+  [-46, -26, 24, '直径11メートルのアンテナ。地球へ電波が届くまで、近いときは約3分、遠いときは約22分かかります。'],
+  [165, -70, 27, '着陸船「いさご」。6人を乗せて降り、帰りも同じ船で飛び立ちます。'],
+  [96, 62, 14, '無人の貨物船。人より先に着いて、基地の材料を運んできました。'],
+  [122, 96, 14, '2隻めの貨物船。食べ物と機械を積んで、人の来る日を待っていました。'],
+  [10, -64, 32, '太陽電池の畑。砂嵐の季節には発電が減るので、明かりを落として待ちます。'],
+  [36, 37, 12, '燃料をつくる機械とタンク。火星の空気と氷から、帰りの燃料と酸素をつくります。'],
+  [0, 63, 8, '探査車。中は空気で満たされていて、宇宙服を脱いで乗れます。'],
+  [2, 3, 46, '居住棟。かぶせた土が、宇宙から来る放射線と、夜の寒さを防ぎます。'],
 ];
 const HOURS: readonly [Hour, string][] = [['morning', '朝'], ['evening', '夕方'], ['night', '夜']];
 
@@ -39,6 +53,11 @@ export class Stroll {
   private readonly keys = new Set<string>();
   private readonly hours = new Map<Hour, HTMLButtonElement>();
   private stick = { x: 0, y: 0 };
+  private readonly note = el('p', 'walknote');
+  private since = 0;
+  private readonly help = matchMedia('(pointer: coarse)').matches
+    ? '左の丸で歩き、景色をなぞると見回せます'
+    : 'W A S D で歩く。ドラッグか左右の矢印で見回す。Shift で速く、スペースで跳ぶ';
 
   constructor(private readonly app: App, private readonly leave: () => void, photo: () => void) {
     const top = el('div', 'spots'), row = el('div', 'hours');
@@ -54,9 +73,7 @@ export class Stroll {
     pad.append(knob);
     this.bindStick(pad, knob);
     const hop = button('跳ぶ', () => this.walk.jump(), 'hop');
-    this.panel.append(top, row, pad, hop, el('p', 'walkhint', matchMedia('(pointer: coarse)').matches
-      ? '左の丸で歩き、景色をなぞると見回せます'
-      : 'W A S D で歩く。ドラッグか左右の矢印で見回す。Shift で速く、スペースで跳ぶ'));
+    this.panel.append(top, row, pad, hop, this.note);
     this.panel.hidden = true;
     document.body.append(this.panel);
   }
@@ -71,6 +88,7 @@ export class Stroll {
     this.walk.ground = await scene.ground();
     this.go(SPOTS[0]!);
     this.setHour('morning');
+    this.since = this.walk.clock;
     this.app.view.reset();
     this.app.view.steer = (yaw, pitch) => this.walk.turn(yaw, pitch);
     this.app.walk = this.walk;
@@ -91,6 +109,23 @@ export class Stroll {
     removeEventListener('keydown', this.down);
     removeEventListener('keyup', this.up);
     removeEventListener('blur', this.clear);
+  }
+
+  /** はじめは操作の説明を、そのあとは近くにあるもののはなしを出す */
+  tell(w: Walk): void {
+    let text = '';
+    if (w.clock - this.since < 7) text = this.help;
+    else {
+      let best = 1;
+      for (const [x, z, r, t] of NOTES) {
+        const d = Math.hypot(w.x - x, w.z - z) / r;
+        if (d < best) [best, text] = [d, t];
+      }
+    }
+    if (text === this.note.dataset.text) return;
+    this.note.dataset.text = text;
+    this.note.classList.toggle('on', text !== '');
+    if (text) this.note.textContent = phrases(text);
   }
 
   private go(s: Spot): void {
