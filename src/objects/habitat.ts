@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, float, floor, fract, hash, mix, mx_noise_float, positionLocal, smoothstep, texture, vec2, vec3 } from 'three/tsl';
+import { abs, cameraPosition, float, floor, fract, hash, mix, mx_noise_float, positionLocal, positionWorld, smoothstep, texture, vec2, vec3 } from 'three/tsl';
 import { breathe, rng } from '../core/math';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Kit, arcGeo, boxGeo, latheGeo, type MatName } from './kit';
@@ -59,6 +59,33 @@ function floorLight(): THREE.CanvasTexture {
   return t;
 }
 
+/** 磨いた床に映る天井の明かり。視線を床で折り返し、天井の照明に当たるかを計算する */
+function sheen(isFloor: N, s: N, p: N): N {
+  const up: N = vec3(p.x, p.y, 0).normalize().negate();
+  const along: N = vec3(up.y, up.x.negate(), 0);
+  const eye: N = positionWorld.sub(cameraPosition).normalize().toVar();
+  const rise: N = eye.dot(up).negate().max(0.02).toVar();
+  // 天井までの道のり。床も天井も反っているので、遠くは頭打ちにする
+  const far: N = float(FLOOR - CEILING).div(rise).min(9).toVar();
+  const z: N = p.z.add(eye.z.mul(far));
+  const u: N = s.add(eye.dot(along).mul(far)).div((2 * SPAN * FLOOR) / 24);
+  // 板ごとに、映り込みの乱れ方を少し変える
+  const board: N = hash(floor(p.z.div(0.15)).add(300)).sub(0.5);
+  const blur: N = far.mul(0.035).add(0.09);
+  const strip: N = abs(z).sub(1.15).add(board.mul(0.12)).div(blur).pow(2).negate().exp();
+  const gap: N = smoothstep(0.5, 0.36, abs(fract(u.add(board.mul(0.12))).sub(0.5)));
+  const lamps: N = strip.mul(gap.mul(0.8).add(0.2)).mul(1.5);
+  // 天井より先に壁に当たる視線。白い壁、暗い窓、窓の上の間接照明が映る
+  const reach: N = float(W).sub(p.z.mul(eye.z.sign())).div(eye.z.abs().max(0.02)).toVar();
+  const at: N = rise.mul(reach).add(board.mul(0.16)).toVar();
+  const soft: N = reach.mul(0.03).add(0.07).toVar();
+  const pane: N = smoothstep(float(0.95).sub(soft), float(0.95).add(soft), at).mul(smoothstep(float(1.95).add(soft), float(1.95).sub(soft), at));
+  const led: N = at.sub(1.98).div(soft.mul(0.8)).pow(2).negate().exp();
+  const wall: N = pane.oneMinus().mul(0.22).add(led);
+  const fresnel: N = float(1).sub(rise).pow(5).mul(0.85).add(0.05);
+  return vec3(1, 0.93, 0.82).mul(mix(lamps, wall, smoothstep(2.75, 2.55, at))).mul(fresnel).mul(isFloor);
+}
+
 /** 居住区の部材に、板目や継ぎ目と、隅ほど暗くなる陰影をつける */
 function finish(group: THREE.Group): void {
   const p: N = positionLocal;
@@ -103,7 +130,10 @@ function finish(group: THREE.Group): void {
     if (!f) continue;
     const mat = (m.material as THREE.MeshStandardNodeMaterial).clone();
     mat.colorNode = f();
-    if (m.name === 'wood') mat.roughness = 0.42;
+    if (m.name === 'wood') {
+      mat.roughness = 0.42;
+      mat.emissiveNode = sheen(isFloor.mul(onFloor.mul(onFloor)), s, p);
+    }
     m.material = mat;
   }
 }
@@ -162,7 +192,7 @@ export async function createHabitat(): Promise<{ group: THREE.Group; screens: TH
         for (const h of [0.35, 0.86]) {
           k.box('white', 0.1, 1.9, 0.62, { at: [-h, 0, 0] });
           k.box('lamp', 0.02, 1.7, 0.05, { at: [-h - 0.44, 0, -0.12] });
-          for (let n = 0; n < 17; n++) leaf(k, r, [-h - 0.05, -0.85 + n * 0.106, (r() - 0.5) * 0.4]);
+          for (let n = 0; n < 13; n++) leaf(k, r, [-h - 0.05, -0.84 + n * 0.14, (n % 2 ? 0.13 : -0.13) + (r() - 0.5) * 0.06], Math.floor(i * 1.7 + h * 3));
         }
         for (const y of [-0.95, 0.95]) k.box('wood', 1.32, 0.05, 0.6, { at: [-0.66, y, 0] });
       });
@@ -356,35 +386,55 @@ function wallPanels(pitch: number): THREE.Mesh {
 
 /** 葉はまとめて1つの形にするので、いったんためておく */
 let pending: { m: THREE.Matrix4; c: THREE.Color }[] = [];
-function leaf(k: Kit, r: () => number, at: [number, number, number]): void {
+/** 葉物、香草、豆の苗。種類ごとの葉の枚数、長さ、幅、開き方、色合い */
+const PLANTS = [
+  { n: 11, len: [0.1, 0.17], wide: 1.45, open: [0.35, 1.25], hue: [0.245, 0.03], light: 0.24 },
+  { n: 15, len: [0.07, 0.13], wide: 0.95, open: [0.2, 1.15], hue: [0.315, 0.03], light: 0.15 },
+  { n: 9, len: [0.14, 0.27], wide: 0.42, open: [0.1, 0.65], hue: [0.28, 0.03], light: 0.19 },
+] as const;
+
+function leaf(k: Kit, r: () => number, at: [number, number, number], kind: number): void {
   const base = k.current;
-  const n = 5 + Math.floor(r() * 4);
-  const hue = 0.24 + r() * 0.09;
+  const plant = PLANTS[kind % PLANTS.length]!;
+  const n = plant.n + Math.floor(r() * 4);
+  const hue = plant.hue[0] + (r() - 0.5) * plant.hue[1];
   for (let i = 0; i < n; i++) {
+    // 外側の葉ほど寝て、内側の若い葉ほど立って明るい
+    const u = i / (n - 1);
+    const size = plant.len[1] + (plant.len[0] - plant.len[1]) * u;
     const m = new THREE.Matrix4().compose(
-      new THREE.Vector3(...at),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler((i / n) * Math.PI * 2 + r(), 0, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0.5 + r() * 0.7))),
-      new THREE.Vector3(1, 1, 1).multiplyScalar(0.13 + r() * 0.13),
+      new THREE.Vector3(at[0] - u * 0.02, at[1], at[2]),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(i * 2.4 + r() * 0.5, 0, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler((r() - 0.5) * 0.5, 0, plant.open[1] + (plant.open[0] - plant.open[1]) * u + (r() - 0.5) * 0.2))),
+      new THREE.Vector3(size, size, size * plant.wide).multiplyScalar(0.85 + r() * 0.3),
     );
-    pending.push({ m: new THREE.Matrix4().multiplyMatrices(base, m), c: new THREE.Color().setHSL(hue, 0.55 + r() * 0.2, 0.17 + r() * 0.16) });
+    pending.push({ m: new THREE.Matrix4().multiplyMatrices(base, m), c: new THREE.Color().setHSL(hue - 0.02 * u, 0.62 + r() * 0.15, plant.light * (0.75 + 0.55 * u + r() * 0.15)) });
   }
 }
 
 function leafGeometry(): THREE.BufferGeometry {
-  // 根元から -x（内側＝上）へ伸びて反る、ひし形の葉
-  const shape = [[0, 0, 0], [-0.45, 0.08, 0.2], [-0.45, 0.08, -0.2], [-0.45, 0.02, 0], [-1, 0.34, 0]] as const;
-  const tri = [0, 1, 3, 0, 3, 2, 1, 4, 3, 3, 4, 2];
-  const pos = new Float32Array(pending.length * 15), col = new Float32Array(pending.length * 15);
+  // 根元から -x（内側＝上）へ伸びて外へ反る葉。中央の葉脈がくぼみ、縁は少し波打つ
+  const rows = [[0, 0.03], [0.14, 0.1], [0.34, 0.24], [0.58, 0.3], [0.8, 0.22], [0.95, 0.08], [1, 0.01]] as const;
+  const shape: [number, number, number, number][] = [];
+  const tri: number[] = [];
+  rows.forEach(([u, w], j) => {
+    const bend = -0.5 * u * u, fold = w * 0.38;
+    const wave = 0.03 * Math.sin(j * 2.6);
+    shape.push([-u - bend * 0.4, bend + fold + wave, w, 0.95], [-u - bend * 0.4, bend, 0, 1.22], [-u - bend * 0.4, bend + fold - wave, -w, 0.95]);
+    if (!j) return;
+    const a = (j - 1) * 3, b = j * 3;
+    tri.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);
+  });
+  const per = shape.length;
+  const pos = new Float32Array(pending.length * per * 3), col = new Float32Array(pending.length * per * 3);
   const idx: number[] = [];
   const v = new THREE.Vector3();
   pending.forEach(({ m, c }, i) => {
-    shape.forEach((s, j) => {
-      v.set(s[0], s[1], s[2]).applyMatrix4(m);
-      pos.set([v.x, v.y, v.z], (i * 5 + j) * 3);
-      const b = j === 0 ? 0.55 : j === 4 ? 1.25 : 1;
-      col.set([c.r * b, c.g * b, c.b * b], (i * 5 + j) * 3);
+    shape.forEach(([x, y, z, tone], j) => {
+      v.set(x, y, z).applyMatrix4(m).toArray(pos, (i * per + j) * 3);
+      const b = tone * (0.45 + 0.65 * Math.min(1, -x * 1.6));
+      col.set([c.r * b, c.g * b, c.b * b], (i * per + j) * 3);
     });
-    idx.push(...tri.map((t) => t + i * 5));
+    for (const t of tri) idx.push(t + i * per);
   });
   pending = [];
   const g = new THREE.BufferGeometry();
