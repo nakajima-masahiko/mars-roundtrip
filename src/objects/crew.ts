@@ -85,6 +85,13 @@ export function createCrew(look: CrewLook): Crew {
   head.add(skin, ball(0.1), [0, 0.1, 0.008], [0.8, 1.13, 0.95]);
   head.add(skin, ball(0.062), [0, 0.035, 0.028], [0.86, 0.8, 0.9]);
   head.add(skin, ball(0.017), [0, 0.092, 0.104], [0.7, 1.1, 0.9]);
+  // 目、眉、口。遠目に表情がわかる程度の、小さなしるし
+  for (const s of [-1, 1]) {
+    head.add(0xf2ece4, ball(0.0125), [s * 0.031, 0.108, 0.0875], [1.15, 0.75, 0.5]);
+    head.add(0x1a1210, ball(0.0078), [s * 0.0305, 0.108, 0.0925], [0.9, 1, 0.5]);
+    head.add(hair, new RoundedBoxGeometry(0.03, 0.0055, 0.008, 1, 0.0025), [s * 0.032, 0.13, 0.0935], [1, 1, 1], [0, s * 0.3, -s * 0.08]);
+  }
+  head.add(new THREE.Color(skin).multiplyScalar(0.55).getHex(), new RoundedBoxGeometry(0.034, 0.005, 0.008, 1, 0.002), [0, 0.04, 0.0895]);
   for (const s of [-1, 1]) head.add(skin, ball(0.026), [s * 0.08, 0.09, -0.002], [0.4, 1, 0.7]);
   head.add(hair, new THREE.SphereGeometry(0.111, 26, 18, 0, Math.PI * 2, 0, Math.PI * 0.56), [0, 0.112, -0.013], [0.84, 1.12, 0.98], [-0.42, 0, 0]);
   if (look.long) {
