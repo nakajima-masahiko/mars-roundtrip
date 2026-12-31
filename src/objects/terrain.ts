@@ -167,9 +167,15 @@ function mottle(size: number): THREE.DataTexture {
 /** 上空から見たときの、大小のクレーターと丘（つなぎ目なし）。RG に傾き、B に明るさ */
 let craters: THREE.DataTexture | undefined;
 /** 大小のクレーター。rg が法線、b が高さ。上空から見た地面と、軌道から見た火星で共用する */
-export const craterMap = (): THREE.DataTexture => (craters ??= craterTile(512));
+export function craterMap(): THREE.DataTexture {
+  if (!craters) throw new Error('先に loadCraters を待ってください');
+  return craters;
+}
 
-function craterTile(size: number): THREE.DataTexture {
+let craterJob: Promise<void> | undefined;
+export const loadCraters = (): Promise<void> => (craterJob ??= craterTile(512).then((t) => void (craters = t)));
+
+async function craterTile(size: number): Promise<THREE.DataTexture> {
   const h = new Float32Array(size * size);
   const r = rng(58);
   const add = (cx: number, cy: number, reach: number, f: (d: number, a: number) => number) => {
@@ -183,10 +189,12 @@ function craterTile(size: number): THREE.DataTexture {
   };
   // なだらかな丘
   for (let i = 0; i < 90; i++) {
+    await breathe();
     const R = 18 + r() * 60, a = (r() - 0.5) * 5;
     add(r() * size, r() * size, R, (d) => a * (0.5 + 0.5 * Math.cos((d / R) * Math.PI)));
   }
   for (let i = 0; i < 210; i++) {
+    await breathe();
     const R = 2 + 24 * r() ** 9 + 3 * r() ** 2;
     const fresh = 0.35 + 0.65 * r(), p = r() * 7;
     add(r() * size, r() * size, R * 2.2, (d, a) => {
@@ -197,12 +205,14 @@ function craterTile(size: number): THREE.DataTexture {
   }
   // 画素の角が見えないように、少しぼかす
   for (let pass = 0; pass < 2; pass++) {
+    await breathe();
     const c = h.slice();
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const row = y * size, up = ((y + size - 1) % size) * size, dn = ((y + 1) % size) * size, l = (x + size - 1) % size, r1 = (x + 1) % size;
       h[row + x] = c[row + x]! * 0.36 + (c[row + l]! + c[row + r1]! + c[up + x]! + c[dn + x]!) * 0.16;
     }
   }
+  await breathe();
   const out = new Uint8Array(size * size * 4);
   const at = (x: number, y: number) => h[((y + size) % size) * size + ((x + size) % size)]!;
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
@@ -281,6 +291,7 @@ export async function createGround(field: HeightField, quality: Quality, wind: {
   };
   const fine = tex(5.3, 0.4), mid = tex(37, 1.1);
   await breathe();
+  await loadCraters();
   const pits = craterMap();
   await breathe();
   const aerial = (s: number, r: number): N => {

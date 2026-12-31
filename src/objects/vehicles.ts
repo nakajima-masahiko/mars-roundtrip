@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { rng } from '../core/math';
-import { Kit, latheGeo, type MatName } from './kit';
+import { Kit, latheGeo, once, type MatName } from './kit';
 import { label } from './surfaces';
 
 export interface Lander {
@@ -17,7 +17,7 @@ export const LANDER_NOZZLES: readonly (readonly [number, number])[] = [[2.1, 0],
 export const LANDER_NOZZLE_Z = -2.3;
 
 /** 着陸船「いさご」。+z が上、-z が耐熱面と噴射口。直径約11 m */
-export function createLander(): Lander {
+function landerBody(): THREE.Group {
   const k = new Kit();
   const r = rng(9);
   k.add('heat', latheGeo([[0.01, -1.75], [2, -1.6], [3.8, -1.1], [5.1, -0.25], [5.5, 0.45], [5.42, 0.75]], 64));
@@ -54,8 +54,11 @@ export function createLander(): Lander {
     for (let j = 0; j <= 10; j++) bell.push([0.32 + 0.6 * Math.pow(j / 10, 0.6), -1.1 - (j / 10) * 1.3]);
     k.add('nozzle', latheGeo(bell, 28), { at: [x, y, 0] });
   }
-  const group = k.build();
+  return k.build();
+}
 
+export function createLander(): Lander {
+  const group = once('lander', landerBody);
   const mat = new THREE.MeshStandardNodeMaterial({ map: label('いさご'), transparent: true, roughness: 0.8, depthWrite: false });
   for (const s of [1, -1]) {
     const d = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), mat);
@@ -96,7 +99,9 @@ export function createLander(): Lander {
 }
 
 /** 帰還カプセル。+z が耐熱面、-z が頭頂 */
-export function createCapsule(): THREE.Group {
+export const createCapsule = (): THREE.Group => once('capsule', capsuleBody);
+
+function capsuleBody(): THREE.Group {
   const k = new Kit();
   k.add('heat', latheGeo([[2.5, -0.1], [2.55, 0.1], [2.3, 0.42], [1.6, 0.66], [0.8, 0.78], [0.01, 0.82]], 56));
   k.add('hull', latheGeo([[0.75, -3.1], [0.95, -2.95], [1.25, -2.3], [2.42, -0.35], [2.5, -0.1]], 56));

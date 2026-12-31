@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, attribute, mix, normalView, normalWorld, positionLocal, positionViewDirection, uniform, vec3, vec4, mx_noise_float } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { rng } from '../core/math';
+import { breathe, rng } from '../core/math';
 import { Kit, boxGeo, latheGeo, tubeGeo } from './kit';
 import type { HeightField } from './terrain';
 import { PAD, SOIL } from './terrain';
@@ -152,7 +152,7 @@ function plants(seed: number, rows: { z: number; y: number; kind: Crop }[], leng
 }
 
 /** アルカディア基地 */
-export function createBase(field: HeightField): Base {
+export async function createBase(field: HeightField): Promise<Base> {
   const group = new THREE.Group();
   const k = new Kit();
   const r = rng(503);
@@ -230,7 +230,7 @@ export function createBase(field: HeightField): Base {
   tunnel(-14, -2.3, -8, -11);
   tunnel(-14, 8.3, -9, 17);
   tunnel(-21, 8.6, -24, 13);
-
+  await breathe();
   // 温室
   const G = GREENHOUSE;
   put(G.x, G.z, 0, () => {
@@ -266,6 +266,7 @@ export function createBase(field: HeightField): Base {
     l.position.set(gx, gy + h, G.z + z);
     group.add(l);
   }
+  await breathe();
   const crop = plants(9, [{ z: -2.7, y: 0.94, kind: 'bean' }, { z: -0.9, y: 0.94, kind: 'vine' }, { z: 0.9, y: 0.94, kind: 'beet' }, { z: 2.7, y: 0.94, kind: 'lettuce' }], G.length - 2, grow);
   crop.position.set(gx, gy, G.z);
   group.add(crop);
@@ -284,7 +285,7 @@ export function createBase(field: HeightField): Base {
     cap.renderOrder = 2;
     group.add(cap);
   }
-
+  await breathe();
   // 太陽電池の畑
   for (let i = 0; i < 6; i++) for (let j = 0; j < 9; j++) {
     const x = -24 + j * 8.6 + (i % 2) * 2, z = -44 - i * 8.2;
@@ -315,7 +316,7 @@ export function createBase(field: HeightField): Base {
     k.box('radiator', 0.1, 2.2, 5, { at: [5.4, 1.7, 6.2] });
     k.box('window', 0.7, 0.4, 0.05, { at: [-0.8, 2.2, 8.02] });
   });
-
+  await breathe();
   // 氷を掘る櫓。掘る軸と、切り出した氷は別に作る
   const R = RIG;
   put(R.x, R.z, R.yaw, () => {
@@ -373,6 +374,7 @@ export function createBase(field: HeightField): Base {
   rig.position.set(R.x, y(R.x, R.z), R.z);
   rig.rotation.y = R.yaw;
   group.add(rig);
+  await breathe();
   // 切り出した氷。土がうすく混じって青白い
   const iceMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.28, metalness: 0 });
   iceMat.colorNode = Fn(() => {
@@ -396,6 +398,7 @@ export function createBase(field: HeightField): Base {
   heap.position.set(-3, -0.08, 0.2);
   heap.castShadow = heap.receiveShadow = true;
   rig.add(heap);
+  await breathe();
   // 回りながら下がる軸
   const S = new Kit();
   S.box('hullDark', 1.15, 0.9, 0.8, { at: [0, 0, 0] });
@@ -410,7 +413,7 @@ export function createBase(field: HeightField): Base {
   }
   const string = T.build();
   rig.add(head, string);
-
+  await breathe();
   // 物資の箱
   for (let i = 0; i < 15; i++) {
     const x = 17 + r() * 13, z = -23 + r() * 12;
@@ -431,7 +434,7 @@ export function createBase(field: HeightField): Base {
     k.box('hullDark', 2.6, 3, 0.2, { at: [0, 4.2, 3.72] });
     k.box('metal', 2.4, 0.12, 5.4, { at: [0, 1.4, 6.1], rot: [0.5, 0, 0] });
   });
-
+  await breathe();
   // 着陸場。焼き固めた地面と誘導灯
   const padMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
   padMat.colorNode = Fn(() => {

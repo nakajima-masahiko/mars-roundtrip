@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { abs, float, floor, fract, hash, mix, mx_noise_float, positionLocal, smoothstep, texture, vec2, vec3 } from 'three/tsl';
-import { rng } from '../core/math';
+import { breathe, rng } from '../core/math';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Kit, arcGeo, boxGeo, latheGeo, type MatName } from './kit';
 import { RING_RADIUS } from './ship';
@@ -108,7 +108,7 @@ function finish(group: THREE.Group): void {
   }
 }
 
-export function createHabitat(): { group: THREE.Group; screens: THREE.MeshStandardNodeMaterial } {
+export async function createHabitat(): Promise<{ group: THREE.Group; screens: THREE.MeshStandardNodeMaterial }> {
   const k = new Kit();
   const r = rng(2036);
   const span = SPAN;
@@ -129,6 +129,7 @@ export function createHabitat(): { group: THREE.Group; screens: THREE.MeshStanda
   }
   for (let i = 0; i < 5; i++) slab('metal', CEILING + 0.03, CEILING + 0.13, -0.42 + i * 0.21, -0.33 + i * 0.21);
 
+  await breathe();
   // 壁。窓の高さだけ開けておく
   const sill = FLOOR - 0.95, head = FLOOR - 1.95;
   for (const s of [-1, 1]) {
@@ -145,6 +146,7 @@ export function createHabitat(): { group: THREE.Group; screens: THREE.MeshStanda
   const pitch = (2 * span) / bays;
   const at = (a: number, radius: number, z: number, fn: () => void) => k.at({ rot: [0, 0, a] }, () => k.at({ at: [radius, 0, z] }, fn));
   for (let i = 0; i <= bays; i++) {
+    await breathe();
     const a = -span + i * pitch;
     for (const s of [-1, 1]) at(a, (sill + head) / 2, s * (W + 0.1), () => k.add('cream', new RoundedBoxGeometry(1.02, 0.5, 0.36, 2, 0.05)));
     // 天井の梁
@@ -152,6 +154,7 @@ export function createHabitat(): { group: THREE.Group; screens: THREE.MeshStanda
     for (const s of [-1, 1]) at(a, (FLOOR + CEILING) / 2, s * (W - 0.05), () => k.box('white', FLOOR - CEILING, 0.05, 0.08));
   }
   for (let i = 0; i < bays; i++) {
+    await breathe();
     const a = -span + (i + 0.5) * pitch;
     // 左の壁: 水耕栽培の棚。右の壁: 机と座席、寝室の扉
     if (i % 4 !== 3) {
@@ -198,8 +201,11 @@ export function createHabitat(): { group: THREE.Group; screens: THREE.MeshStanda
     }
   }
   const screens = new THREE.MeshStandardNodeMaterial({ color: 0x050709, emissive: 0x9fd6ff, emissiveIntensity: 0.9, roughness: 0.3 });
+  await breathe();
   const group = k.build(false);
+  await breathe();
   finish(group);
+  await breathe();
   for (let i = 0; i < bays; i += 3) {
     const a = -span + (i + 0.5) * pitch;
     const g = new THREE.Group();

@@ -1,12 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { ease, lerp, ramp, smooth, track } from '../core/math';
+import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
 import { AU_KM } from '../orbit/constants';
 import { DAYS, TRANSIT_DAYS, crewPosition, jdAt } from '../orbit/mission';
 import { orbitalPeriodDays, planetPosition, type PlanetName } from '../orbit/planets';
 import type { V3 } from '../orbit/vec';
 import { environment } from '../objects/env';
 import { createFullShip, type FullShip } from '../objects/fleet';
-import { createCrew } from '../objects/crew';
+import { createCrew, type Crew } from '../objects/crew';
 import { createHabitat, FLOOR } from '../objects/habitat';
 import { Tag } from '../objects/label';
 import { Ribbon } from '../objects/ribbon';
@@ -129,9 +129,9 @@ export class CruiseScene extends SpaceScene {
   private insideSky!: StarSky;
   private readonly earthTag = new Tag('地球', 0.03, '#bcd6ff');
   private readonly earthDot: THREE.Mesh;
-  private readonly walker = createCrew({ suit: 0x24405c, trim: 0xc8552b, skin: 0xc99473, hair: 0x15110f });
-  private readonly grower = createCrew({ suit: 0x9aa58e, trim: 0x2f5a63, skin: 0xe0b290, hair: 0x2a1a12, long: true });
-  private readonly writer = createCrew({ suit: 0x24405c, trim: 0xe0b45a, skin: 0x7c4f36, hair: 0x0d0b0a });
+  private walker!: Crew;
+  private grower!: Crew;
+  private writer!: Crew;
   private phase = 0;
 
   constructor(ctx: SceneContext) {
@@ -155,12 +155,21 @@ export class CruiseScene extends SpaceScene {
     // 俯瞰図は黄道が水平。星も実際の向きに合わせる
     mapSky.setOrientation(new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2 - 0.4091, 0, 0)));
     mapSky.brightness.value = 0.7;
+    await breathe();
     this.map = new SystemMap(this.ctx, mapSky, { earth, mars });
 
     this.insideSky = insideSky;
     insideSky.brightness.value = 4;
-    const hab = createHabitat();
+    await breathe();
+    this.walker = createCrew({ suit: 0x24405c, trim: 0xc8552b, skin: 0xc99473, hair: 0x15110f });
+    await breathe();
+    this.grower = createCrew({ suit: 0x9aa58e, trim: 0x2f5a63, skin: 0xe0b290, hair: 0x2a1a12, long: true });
+    await breathe();
+    this.writer = createCrew({ suit: 0x24405c, trim: 0xe0b45a, skin: 0x7c4f36, hair: 0x0d0b0a });
+    await breathe();
+    const hab = await createHabitat();
     this.inside.add(insideSky.group, hab.group, this.walker.group, this.grower.group, this.writer.group);
+    await breathe();
     this.inside.environment = environment(renderer, { sun: new THREE.Vector3(-1, 0, 0), sunPower: 0, space: [0.34, 0.33, 0.31], planet: new THREE.Vector3(-1, 0, 0), planetEdge: 0.1, planetColor: [0.9, 0.86, 0.78] });
     this.inside.environmentIntensity = 0.42;
     for (const [a, i] of [[-0.24, 6], [0.02, 7], [0.3, 6]] as const) {
@@ -170,10 +179,13 @@ export class CruiseScene extends SpaceScene {
       this.inside.add(l);
     }
 
+    await breathe();
     this.ship = createFullShip();
     this.scene.add(this.ship.group, this.earthDot, this.earthTag.sprite);
+    await breathe();
     this.scene.environment = environment(renderer, { sun: new THREE.Vector3(1, 0.3, 0), sunPower: 0, space: [0.05, 0.055, 0.07] });
     this.scene.environmentIntensity = 0.5;
+    await breathe();
     this.shadows(66);
   }
 

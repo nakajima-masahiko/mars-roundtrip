@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { MOON } from '../orbit/constants';
-import { curve, ease, lerp, ramp, smooth, track } from '../core/math';
+import { breathe, curve, ease, lerp, ramp, smooth, track } from '../core/math';
 import { Plume } from '../objects/effects';
 import { environment } from '../objects/env';
 import { createEarth, groundTrack, createMoon, type Planet } from '../objects/planet';
@@ -28,15 +28,19 @@ export class DepartureScene extends SpaceScene {
     this.planets = [this.earth];
     this.moon = createMoon(moon);
     this.moon.scale.setScalar(MOON.radius * 1000);
+    await breathe();
     this.ship = createFullShip();
+    await breathe();
     this.plumes = shipPlumes();
     this.ship.group.add(this.plumes.group);
     this.glow.position.set(0, 0, -72);
     this.ship.group.add(this.glow);
     this.scene.add(this.earth.mesh, this.moon, this.ship.group);
+    await breathe();
     this.scene.environment = environment(renderer, {
       sun: new THREE.Vector3(0.6, 0.7, -0.3), planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.33, planetColor: [0.3, 0.42, 0.62], sunPower: 0,
     });
+    await breathe();
     this.shadows(66);
   }
 

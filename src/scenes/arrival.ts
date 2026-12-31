@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { ease, lerp, ramp, smooth, track } from '../core/math';
+import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
 import type { Plume } from '../objects/effects';
 import { environment } from '../objects/env';
 import { createFullShip, shipPlumes, type FullShip } from '../objects/fleet';
+import { loadCraters } from '../objects/terrain';
 import { createMars, type Planet } from '../objects/planet';
 import { loadValles, RELIEF } from '../objects/valles';
 import { STAR_TILT, SpaceScene, galaxyTilt } from './space';
@@ -32,18 +33,23 @@ export class ArrivalScene extends SpaceScene {
       assets.texture('mars_color'), assets.texture('mars_relief'), assets.texture('valles_color'), assets.texture('valles_relief'),
       this.loadSky(), assets.buffer('valles_height.bin'),
     ]);
+    await loadCraters();
     this.mars = createMars({ color, relief, vallesColor, vallesRelief }, quality.atmosphereSteps);
     this.mars.mesh.scale.setScalar(R);
     this.planets = [this.mars];
     this.valles = await loadValles(assets, this.mars, quality.level === 'high' ? 1 : 2);
+    await breathe();
     this.ship = createFullShip();
+    await breathe();
     this.plumes = shipPlumes();
     this.ship.group.add(this.plumes.group, this.glow);
     this.glow.position.set(0, 0, -72);
     this.scene.add(this.mars.mesh, this.ship.group);
+    await breathe();
     this.scene.environment = environment(renderer, {
       sun: new THREE.Vector3(1, 0.4, 0), planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.3, planetColor: [0.46, 0.25, 0.14], sunPower: 0,
     });
+    await breathe();
     this.shadows(66);
   }
 

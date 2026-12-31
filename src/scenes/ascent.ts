@@ -1,9 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { ease, lerp, ramp, smooth, track } from '../core/math';
+import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
 import { environment } from '../objects/env';
 import { createMars, type Planet } from '../objects/planet';
 import { NOSE_Z, createShip, type Ship } from '../objects/ship';
-import { PAD } from '../objects/terrain';
+import { PAD, loadCraters } from '../objects/terrain';
 import { LANDER_TOP, createLander, type Lander } from '../objects/vehicles';
 import { marsSite, restHeight, type MarsSite } from './site';
 import { SpaceScene } from './space';
@@ -23,15 +23,20 @@ export class AscentScene extends SpaceScene {
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
     const [color, relief] = await Promise.all([assets.texture('mars_color'), assets.texture('mars_relief'), this.loadSky()]);
+    await loadCraters();
     this.mars = createMars({ color, relief }, quality.atmosphereSteps);
     this.mars.mesh.scale.setScalar(R);
     this.planets = [this.mars];
+    await breathe();
     this.ship = createShip();
+    await breathe();
     this.lander = createLander();
     this.scene.add(this.mars.mesh, this.ship.group, this.lander.group);
+    await breathe();
     this.scene.environment = environment(renderer, {
       sun: new THREE.Vector3(1, 0.4, 0), planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.28, planetColor: [0.5, 0.28, 0.16], sunPower: 0,
     });
+    await breathe();
     this.shadows(70);
     this.site = await marsSite(this.ctx);
   }

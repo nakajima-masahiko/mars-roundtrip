@@ -278,3 +278,12 @@ export class Kit {
     return group;
   }
 }
+
+const templates = new Map<string, THREE.Group>();
+
+/** 同じ形を何度も作り直さない。形と材質は共用するので、受け取った側で書き換えないこと */
+export function once(name: string, make: () => THREE.Group): THREE.Group {
+  let t = templates.get(name);
+  if (!t) templates.set(name, (t = make()));
+  return t.clone();
+}

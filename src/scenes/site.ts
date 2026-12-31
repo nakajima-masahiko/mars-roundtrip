@@ -67,9 +67,10 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
   const ground = await createGround(field, quality, air);
   const rocks = await createRocks(field, quality.density);
   await breathe();
-  const base = createBase(field);
+  const base = await createBase(field);
   await breathe();
   const rover = createRover();
+  await breathe();
   const crew = [createAstronaut(true), createAstronaut(false), createAstronaut(true)];
 
   weather(base.group, (x, z) => field.at(x, z));
@@ -79,6 +80,7 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
     weather(c.group);
     c.group.add(footShade(0.55));
   }
+  await breathe();
   const lander = createLander();
   const body = new THREE.Group();
   lander.group.rotation.x = -Math.PI / 2;
