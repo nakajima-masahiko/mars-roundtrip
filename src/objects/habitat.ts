@@ -11,6 +11,13 @@ export const CEILING = RING_RADIUS - 0.75;
 const W = 3.0;
 const SPAN = 0.62;
 const BAYS = 14;
+/** 食卓のある区画と、運動器具のある区画。左の壁ぎわ */
+const TABLE_BAY = 7, RUN_BAY = 11;
+const bayAngle = (i: number) => -SPAN + (i + 0.5) * ((2 * SPAN) / BAYS);
+const SEAT = 0.66, TABLE_Z = -1.85;
+/** 食卓の2席と、運動器具の上。乗員を立たせる角度と奥行き */
+export const SEATS = [-1, 1].map((s) => ({ a: bayAngle(TABLE_BAY) + (s * SEAT) / FLOOR, z: TABLE_Z, turn: s < 0 ? 0 : Math.PI }));
+export const TREADMILL = { a: bayAngle(RUN_BAY), z: -W + 0.72, up: 0.16 };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type N = any;
@@ -50,6 +57,10 @@ function floorLight(): THREE.CanvasTexture {
   for (let i = 0; i < BAYS; i++) {
     const s = ((i + 0.5) / BAYS) * len;
     if (i % 4 !== 3) for (const [b, k] of [[70, 0.6], [18, 0.75]] as const) shade(s, -W + 0.45, 1.95, 0.62, b, k);
+    else if (i === TABLE_BAY) {
+      shade(s, -2.2, 0.8, 1.5, 60, 0.5);
+      for (const e of [-1, 1]) shade(s + e * SEAT, TABLE_Z, 0.36, 0.36, 30, 0.7);
+    } else shade(s, -W + 0.72, 1.7, 0.72, 30, 0.8);
     const [z, d] = i % 3 === 0 ? [W - 0.45, 0.7] : i % 3 === 1 ? [W - 0.32, 0.6] : [W - 0.3, 0.56];
     for (const [b, k] of [[70, 0.6], [18, 0.75]] as const) shade(s, z, 1.85, d, b, k);
     if (i % 3 === 0) shade(s + 0.15, W - 1.3, 0.3, 0.3, 26, 0.7);
@@ -197,6 +208,8 @@ export async function createHabitat(): Promise<{ group: THREE.Group; screens: TH
         for (const y of [-0.95, 0.95]) k.box('wood', 1.32, 0.05, 0.6, { at: [-0.66, y, 0] });
       });
     }
+    if (i === TABLE_BAY) at(a, FLOOR, 0, () => dining(k, r));
+    else if (i % 4 === 3) at(a, FLOOR, TREADMILL.z, () => treadmill(k));
     if (i % 3 === 0) {
       at(a, FLOOR, W - 0.55, () => {
         k.add('wood', new RoundedBoxGeometry(0.05, 1.7, 0.75, 2, 0.02), { at: [-0.74, 0, 0.1] });
@@ -251,6 +264,46 @@ export async function createHabitat(): Promise<{ group: THREE.Group; screens: TH
   await breathe();
   group.add(wallPanels(pitch));
   return { group, screens };
+}
+
+/** 窓ぎわの食卓。上が -x、床の弧に沿う向きが y */
+function dining(k: Kit, r: () => number): void {
+  const z = -2.2, up: [number, number, number] = [0, 0, Math.PI / 2];
+  k.add('wood', new RoundedBoxGeometry(0.045, 0.74, 1.46, 3, 0.02), { at: [-0.74, 0, z] });
+  k.add('metal', new THREE.CylinderGeometry(0.045, 0.045, 0.72, 16), { at: [-0.36, 0, -1.85], rot: up });
+  k.add('hullDark', new RoundedBoxGeometry(0.03, 0.5, 0.5, 2, 0.012), { at: [-0.015, 0, -1.85] });
+  for (const s of [-1, 1]) {
+    k.add('cloth', latheGeo([[0.01, 0.4], [0.19, 0.41], [0.215, 0.45], [0.19, 0.495], [0.01, 0.5]], 24), { rot: [0, -Math.PI / 2, 0], at: [0, s * SEAT, TABLE_Z] });
+    k.rod('metal', [0, s * SEAT, TABLE_Z], [-0.42, s * SEAT, TABLE_Z], 0.035, 10);
+    // 盆、椀、皿、箸
+    k.add('hullDark', new RoundedBoxGeometry(0.014, 0.25, 0.38, 2, 0.006), { at: [-0.77, s * 0.2, TABLE_Z] });
+    const bowl = (y: number, dz: number, w: number, h: number, mat: MatName, food: MatName) => {
+      k.add(mat, latheGeo([[w * 0.45, 0], [w * 0.8, h * 0.4], [w, h], [w * 0.93, h], [w * 0.72, h * 0.5]], 20), { at: [-0.777, y, TABLE_Z + dz], rot: [0, -Math.PI / 2, 0] });
+      k.add(food, new THREE.CylinderGeometry(w * 0.88, w * 0.7, 0.012, 18), { at: [-0.777 - h * 0.78, y, TABLE_Z + dz], rot: up });
+    };
+    bowl(s * 0.24, -0.1, 0.058, 0.055, 'accent', 'cream');
+    bowl(s * 0.24, 0.09, 0.052, 0.05, 'white', 'accent');
+    bowl(s * 0.14, 0, 0.07, 0.022, 'white', 'wood');
+    for (const e of [0, 0.012]) k.rod('accent', [-0.782, s * 0.3 + e, TABLE_Z - 0.1], [-0.782, s * 0.3 + e, TABLE_Z + 0.09], 0.003, 5);
+  }
+  // 窓ぎわの鉢植えと水差し
+  k.add('white', latheGeo([[0.01, 0], [0.06, 0], [0.085, 0.13], [0.075, 0.13], [0.07, 0.11], [0.01, 0.11]], 22), { at: [-0.762, 0, -2.72], rot: [0, -Math.PI / 2, 0] });
+  for (const y of [-0.03, 0.03]) leaf(k, r, [-0.87, y, -2.72], 1);
+  k.add('silver', latheGeo([[0.01, 0], [0.055, 0], [0.058, 0.15], [0.036, 0.2], [0.04, 0.23], [0.01, 0.23]], 22), { at: [-0.762, 0.12, -2.4], rot: [0, -Math.PI / 2, 0] });
+}
+
+/** 走る運動器具。前は y の正の向き */
+function treadmill(k: Kit): void {
+  k.add('hullDark', new RoundedBoxGeometry(0.15, 1.75, 0.74, 3, 0.03), { at: [-0.075, 0, 0] });
+  k.box('rubber', 0.012, 1.55, 0.5, { at: [-0.154, 0, 0] });
+  for (const s of [-1, 1]) {
+    k.add('white', new RoundedBoxGeometry(0.05, 1.7, 0.09, 2, 0.015), { at: [-0.16, 0, s * 0.31] });
+    k.rod('metal', [-0.12, 0.72, s * 0.33], [-1.2, 0.88, s * 0.33], 0.026, 10);
+    k.rod('accent', [-1.0, 0.3, s * 0.33], [-1.0, 0.85, s * 0.33], 0.024, 10);
+  }
+  k.rod('metal', [-1.2, 0.88, -0.33], [-1.2, 0.88, 0.33], 0.026, 10);
+  k.add('hullDark', new RoundedBoxGeometry(0.26, 0.04, 0.46, 2, 0.015), { at: [-1.3, 0.89, 0], rot: [0, 0, -0.25] });
+  k.box('lamp', 0.05, 0.01, 0.3, { at: [-1.33, 0.862, 0], rot: [0, 0, -0.25] });
 }
 
 /** 壁に掛ける案内板や絵。1枚の画像に4列2段で描く */

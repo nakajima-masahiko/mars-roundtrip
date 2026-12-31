@@ -19,6 +19,12 @@ export interface Crew {
   sit(t: number): void;
   /** 立って、前の棚へ手を伸ばす */
   tend(t: number): void;
+  /** 食卓につく。sip が 1 で、右手の器を口へ運ぶ */
+  dine(t: number, sip: number): void;
+  /** 走る */
+  run(phase: number): void;
+  /** 右手。持ち物をここへ付ける */
+  hand: THREE.Object3D;
 }
 
 /** 色を頂点に持たせ、1つの材質で描けるようにする */
@@ -113,7 +119,7 @@ export function createCrew(look: CrewLook): Crew {
     return [a, b];
   };
   const legs = [-1, 1].map((s) => limb(s * 0.082, 0.89, 0.42,
-    new Part().add(suit, lathe([[0.001, -0.45], [0.055, -0.44], [0.062, -0.36], [0.082, -0.14], [0.086, 0], [0.06, 0.07], [0.001, 0.09]])),
+    new Part().add(suit, lathe([[0.001, -0.45], [0.055, -0.44], [0.062, -0.36], [0.082, -0.14], [0.088, -0.02], [0.084, 0.03], [0.062, 0.07], [0.035, 0.086], [0.001, 0.09]])).add(suit, ball(0.096), [s * -0.006, 0.01, -0.012], [0.92, 0.95, 0.95]),
     new Part()
       .add(suit, lathe([[0.001, -0.385], [0.05, -0.38], [0.052, -0.3], [0.064, -0.14], [0.06, -0.01], [0.045, 0.045], [0.001, 0.06]]))
       .add(SHOE, new RoundedBoxGeometry(0.092, 0.075, 0.25, 3, 0.034), [0, -0.43, 0.04])
@@ -133,6 +139,24 @@ export function createCrew(look: CrewLook): Crew {
   };
   return {
     group,
+    hand: arms[1]![1],
+    dine(t, sip) {
+      hips.position.set(0, -0.37, 0);
+      hips.rotation.set(0.06, 0, 0);
+      const talk = (1 - sip) * Math.max(0, Math.sin(t * 0.55));
+      set(0, -1.55, 1.42, -0.5 - 0.22 * talk + 0.05 * Math.sin(t * 3.1) * talk, -1.1 - 0.5 * talk + 0.08 * Math.sin(t * 2.3) * talk, 0.1);
+      set(1, -1.55, 1.36, -0.55 - 0.45 * sip, -1.05 - 1.02 * sip, 0.06 - 0.16 * sip);
+      neck.rotation.set(0.05 - 0.14 * sip + 0.04 * Math.sin(t * 1.3) * talk, 0.08 * Math.sin(t * 0.37), 0);
+    },
+    run(p) {
+      for (const i of [0, 1]) {
+        const s = Math.sin(p + i * Math.PI);
+        set(i, -0.28 - s * 0.66, 0.35 + Math.max(0, Math.sin(p + i * Math.PI - 1.7)) * 1.35, s * 0.62, -1.45);
+      }
+      hips.position.set(0, 0.035 * Math.abs(Math.cos(p)) - 0.045, 0);
+      hips.rotation.set(0.12, Math.sin(p) * 0.09, 0);
+      neck.rotation.set(-0.06, -Math.sin(p) * 0.09, 0);
+    },
     walk(p, m) {
       for (const i of [0, 1]) {
         const s = Math.sin(p + i * Math.PI);

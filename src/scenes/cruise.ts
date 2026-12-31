@@ -8,7 +8,7 @@ import { environment } from '../objects/env';
 import { createFullShip, type FullShip } from '../objects/fleet';
 import { createAstronaut, type Astronaut } from '../objects/base';
 import { createCrew, type Crew } from '../objects/crew';
-import { createHabitat, FLOOR } from '../objects/habitat';
+import { createHabitat, FLOOR, SEATS, TREADMILL } from '../objects/habitat';
 import { Tag } from '../objects/label';
 import { Ribbon } from '../objects/ribbon';
 import { RING_SPEED } from '../objects/ship';
@@ -161,8 +161,11 @@ export class CruiseScene extends SpaceScene {
   private walker!: Crew;
   private grower!: Crew;
   private writer!: Crew;
+  private readonly diners: Crew[] = [];
+  private runner!: Crew;
   private walkerOut!: Astronaut;
   private readonly tether = new THREE.Group();
+  private readonly aside = new THREE.Vector3();
   private phase = 0;
 
   constructor(ctx: SceneContext) {
@@ -197,6 +200,21 @@ export class CruiseScene extends SpaceScene {
     this.grower = createCrew({ suit: 0x9aa58e, trim: 0x2f5a63, skin: 0xe0b290, hair: 0x2a1a12, long: true });
     await breathe();
     this.writer = createCrew({ suit: 0x24405c, trim: 0xe0b45a, skin: 0x7c4f36, hair: 0x0d0b0a });
+    await breathe();
+    // 食卓の二人は、それぞれ器を持っている
+    const cup = new THREE.LatheGeometry([[0.001, 0], [0.026, 0], [0.035, 0.07], [0.031, 0.07], [0.025, 0.045], [0.001, 0.045]].map(([r, h]) => new THREE.Vector2(r, h)), 18);
+    for (const [look, color] of [[{ suit: 0x9aa58e, trim: 0xc8552b, skin: 0x8a5a3c, hair: 0x1a1210, long: true }, 0xd8642c], [{ suit: 0x24405c, trim: 0x9fb8c4, skin: 0xe2b896, hair: 0x6e6a66 }, 0xe8e2d4]] as const) {
+      const c = createCrew(look);
+      const mug = new THREE.Mesh(cup, new THREE.MeshStandardNodeMaterial({ color, roughness: 0.45 }));
+      mug.position.set(0, -0.3, 0.05);
+      mug.rotation.x = 1.5;
+      c.hand.add(mug);
+      this.diners.push(c);
+      this.inside.add(c.group);
+      await breathe();
+    }
+    this.runner = createCrew({ suit: 0xb8b2a4, trim: 0xc8552b, skin: 0xb57f58, hair: 0x120e0c });
+    this.inside.add(this.runner.group);
     await breathe();
     const hab = await createHabitat();
     this.inside.add(insideSky.group, hab.group, this.walker.group, this.grower.group, this.writer.group);
@@ -234,6 +252,7 @@ export class CruiseScene extends SpaceScene {
     s.fade = Math.max(smooth(1.4 - t, 0, 1.4), smooth(t, 29.2, 30) * (1 - smooth(t, 30, 31)), smooth(t, 44.2, 45) * (1 - smooth(t, 45, 46.2)), 1 - Math.min(1, Math.abs(t - 57) / 0.7), smooth(t, 69, 70));
     s.note = undefined;
     s.dolly = 0;
+    s.breadth = s.narrow = undefined;
     s.up.set(0, 1, 0);
     s.pitch = [-1.2, 1.2];
     s.control = 'orbit';
@@ -254,6 +273,14 @@ export class CruiseScene extends SpaceScene {
       this.grower.tend(u);
       stand(this.writer.group, 0.226, 1.62, Math.PI / 2);
       this.writer.sit(u);
+      this.diners.forEach((c, i) => {
+        const seat = SEATS[i]!;
+        stand(c.group, seat.a, seat.z, seat.turn);
+        c.dine(u + i * 5.7, smooth(Math.sin(u * 0.62 + i * 2.6), 0.45, 0.9));
+      });
+      stand(this.runner.group, TREADMILL.a, TREADMILL.z, 0);
+      this.runner.group.position.multiply(new THREE.Vector3(1 - TREADMILL.up / FLOOR, 1 - TREADMILL.up / FLOOR, 1));
+      this.runner.run(u * 8.4);
       // 床に立って、弧を描く通路を歩く
       const a = -0.3 + u * 0.021;
       const eye = FLOOR - 1.62;
@@ -264,6 +291,9 @@ export class CruiseScene extends SpaceScene {
       const look = FLOOR - 1.5;
       s.target.set(Math.cos(b) * look, Math.sin(b) * look, lerp(0.1, -0.75, ease(ramp(u, 3, 13))));
       s.up.set(-Math.cos(a), -Math.sin(a), 0);
+      // 縦長の画面では、画角を狭めて食卓の側へ寄せる
+      s.breadth = 0.2;
+      s.narrow = this.aside.set(s.target.x, s.target.y, lerp(-0.15, -1.45, ease(ramp(u, 2, 11))));
       s.fov = 62;
       s.near = 0.05;
       s.far = 400;
