@@ -4,6 +4,8 @@ import * as THREE from 'three/webgpu';
 export interface AtmosphereSpec {
   radius: number;
   top: number;
+  /** 夜の側の高い空が、かすかに光る層の高さ（km） */
+  airglow?: number;
   rayleigh: [number, number, number];
   rayleighHeight: number;
   mieScatter: [number, number, number];
@@ -17,6 +19,7 @@ export interface AtmosphereSpec {
 export const EARTH_ATMOSPHERE: AtmosphereSpec = {
   radius: 6371,
   top: 90,
+  airglow: 94,
   rayleigh: [5.802e-3, 13.558e-3, 33.1e-3],
   rayleighHeight: 8,
   mieScatter: [3.0e-3, 3.0e-3, 3.0e-3],

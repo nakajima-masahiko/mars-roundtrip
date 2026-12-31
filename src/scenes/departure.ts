@@ -24,6 +24,7 @@ export class DepartureScene extends SpaceScene {
     const { assets, quality, renderer } = this.ctx;
     const [day, mask, moon] = await Promise.all([assets.texture('earth_day'), assets.texture('earth_mask'), assets.texture('moon'), this.loadSky()]);
     this.earth = createEarth(day, mask, quality.atmosphereSteps, quality.level !== 'low');
+    if (this.ctx.reducedMotion) this.earth.lightning.value = 0;
     this.earth.mesh.scale.setScalar(R);
     this.planets = [this.earth];
     this.moon = createMoon(moon);
