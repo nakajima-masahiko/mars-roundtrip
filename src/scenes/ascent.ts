@@ -115,7 +115,7 @@ export class AscentScene extends SpaceScene {
       p.time.value = t;
     }
     site.air.set(13, 98, 0, h < 40 ? new THREE.Vector3(PAD.x, site.padY, PAD.z) : body.position);
-    const kick = on * (1 - smooth(h, 60, 320));
+    const kick = on * (1 - smooth(h, 40, 150));
     site.blast.mesh.visible = kick > 0.001;
     site.blast.gain.value = kick;
     site.blast.time.value = t;
@@ -139,9 +139,13 @@ export class AscentScene extends SpaceScene {
       // 機体と並んで昇り、遠ざかる基地を見下ろす
       s.cut = 1;
       const k = ramp(t, 12, 22);
-      const a = lerp(0.55, 1.15, ease(k));
-      s.position.copy(body.position).add(new THREE.Vector3(Math.cos(a) * 30, lerp(15, 24, k), Math.sin(a) * 30));
-      s.target.copy(body.position).add(new THREE.Vector3(0, lerp(-1, -8, k), 0));
+      // 基地と機体を結ぶ線の、少し上から見る。基地はいつも機体の向こうの足もとにある
+      const down = Math.atan2(h, Math.hypot(PAD.x, PAD.z));
+      const pitch = Math.min(down - 0.24, lerp(0.95, 1.12, k)), rise = pitch - 0.17;
+      const a = Math.atan2(PAD.z, PAD.x) + lerp(0.3, 0.12, ease(k));
+      const away = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      s.position.copy(body.position).addScaledVector(away, 34 * Math.cos(rise)).add(new THREE.Vector3(0, 3 + 34 * Math.sin(rise), 0));
+      s.target.copy(s.position).addScaledVector(away, -34 * Math.cos(pitch)).add(new THREE.Vector3(0, -34 * Math.sin(pitch), 0));
       s.fov = 54;
       s.shake = 0.035;
       this.readout = { altitudeOf: '火星', altitudeKm: h / 1000 };
