@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { rng } from '../core/math';
-import { Kit, arcGeo, boxGeo, latheGeo, roundRect } from './kit';
+import { arcGeo, boxGeo, Kit, latheGeo, once, roundRect } from './kit';
 import { label } from './surfaces';
 
 export const RING_RADIUS = 38;
@@ -228,10 +228,10 @@ function buildCore(): THREE.Group {
 /** 往還船「かなた」。長さ約120 m、機首が +z */
 export function createShip(): Ship {
   const group = new THREE.Group();
-  const ring = buildRing();
+  const ring = once('ring', buildRing);
   ring.position.z = RING_Z;
   const dock = new THREE.Group();
   dock.position.z = NOSE_Z;
-  group.add(buildCore(), ring, dock);
+  group.add(once('core', buildCore), ring, dock);
   return { group, ring, dock, setTime: (t) => void (ring.rotation.z = t * RING_SPEED) };
 }

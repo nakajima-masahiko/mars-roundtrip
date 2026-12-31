@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { ease, lerp, ramp, smooth, track } from '../core/math';
+import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
 import { EntryGlow, Particles } from '../objects/effects';
 import { environment } from '../objects/env';
 import { EarthSea, waveHeight, waveNormal } from '../objects/ocean';
@@ -40,24 +40,31 @@ export class ReturnScene extends SpaceScene {
     this.earth = createEarth(day, mask, quality.atmosphereSteps, quality.level !== 'low');
     this.earth.mesh.scale.setScalar(R);
     this.planets = [this.earth];
+    await breathe();
     this.ship = createShip();
     this.capsule = createCapsule();
     this.glow = new EntryGlow(2.6, 40, [4.2, 2.6, 1.7], [1.9, 0.52, 0.16]);
     this.capsule.add(this.glow.group, this.entryLight);
     this.entryLight.position.set(0, 0, 4);
     this.scene.add(this.earth.mesh, this.ship.group, this.capsule);
+    await breathe();
     this.scene.environment = environment(renderer, {
       sun: new THREE.Vector3(1, 0.4, 0), planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.3, planetColor: [0.32, 0.44, 0.64], sunPower: 0,
     });
+    await breathe();
     this.shadows(66);
 
+    await breathe();
     this.sea = new EarthSea(quality.level);
     this.seaCapsule = new THREE.Group();
     const c = createCapsule();
     c.rotation.x = Math.PI / 2;
     this.seaCapsule.add(c);
+    await breathe();
     this.chutes = createParachutes();
+    await breathe();
     this.recovery = createRecoveryShip();
+    await breathe();
     this.splash = new Particles({
       count: Math.round(1300 * quality.density), seed: 21, color: [0.92, 0.83, 0.8], opacity: 0.4,
       motion: (r: any, time: any) => {

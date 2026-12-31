@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { curve, ease, lerp, ramp, smooth, track } from '../core/math';
+import { breathe, curve, ease, lerp, ramp, smooth, track } from '../core/math';
 import { EntryGlow } from '../objects/effects';
 import { environment } from '../objects/env';
 import { createMars, type Planet } from '../objects/planet';
 import { createShip, type Ship } from '../objects/ship';
-import { PAD } from '../objects/terrain';
+import { PAD, loadCraters } from '../objects/terrain';
 import { createLander, type Lander } from '../objects/vehicles';
 import { marsSite, restHeight, type MarsSite } from './site';
 import { SpaceScene } from './space';
@@ -25,10 +25,13 @@ export class LandingScene extends SpaceScene {
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
     const [color, relief] = await Promise.all([assets.texture('mars_color'), assets.texture('mars_relief'), this.loadSky()]);
+    await loadCraters();
     this.mars = createMars({ color, relief }, quality.atmosphereSteps);
     this.mars.mesh.scale.setScalar(R);
     this.planets = [this.mars];
+    await breathe();
     this.ship = createShip();
+    await breathe();
     this.lander = createLander();
     // 耐熱面（-z）を進行方向（+z）へ向けるため、突入の光を逆向きに重ねる
     this.glow = new EntryGlow(5.6, 58, [3.4, 1.75, 0.95], [1.5, 0.36, 0.09]);
@@ -36,9 +39,11 @@ export class LandingScene extends SpaceScene {
     this.lander.group.add(this.glow.group, this.entryLight);
     this.entryLight.position.set(0, 0, -7);
     this.scene.add(this.mars.mesh, this.ship.group, this.lander.group);
+    await breathe();
     this.scene.environment = environment(renderer, {
       sun: new THREE.Vector3(1, 0.4, 0), planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.28, planetColor: [0.5, 0.28, 0.16], sunPower: 0,
     });
+    await breathe();
     this.shadows(60);
     this.site = await marsSite(this.ctx);
   }
