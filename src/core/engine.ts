@@ -75,6 +75,12 @@ export class Engine {
     this.renderer.setSize(width, height, false);
   }
 
+  /** 写真用に、端末の画素どおりの細かさにする。描き終えたら resize で戻す */
+  sharpen(width: number, height: number): void {
+    this.renderer.setPixelRatio(Math.max(this.ratio, Math.min(3, devicePixelRatio || 1)));
+    this.renderer.setSize(width, height, false);
+  }
+
   /** いまの画素の倍率 */
   get detail(): number {
     return this.ratio;
