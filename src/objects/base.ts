@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, positionLocal, uniform, vec3, vec4, mx_noise_float } from 'three/tsl';
+import { Fn, attribute, normalView, normalWorld, positionLocal, positionViewDirection, uniform, vec3, vec4, mx_noise_float } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { rng } from '../core/math';
 import { Kit, boxGeo, latheGeo, tubeGeo } from './kit';
@@ -66,27 +66,70 @@ function soilCover(r: number, length: number, seed: number): THREE.BufferGeometr
   return g;
 }
 
-function plants(seed: number, rows: { z: number; y: number; h: number; hue: number }[], length: number): THREE.Mesh {
+type Crop = 'lettuce' | 'vine' | 'beet' | 'bean';
+const CROPS: Record<Crop, { step: number; h: number; hue: number; light: number; leaves: number; size: number }> = {
+  lettuce: { step: 0.42, h: 0.16, hue: 0.26, light: 0.18, leaves: 13, size: 0.29 },
+  vine: { step: 0.62, h: 1.75, hue: 0.31, light: 0.13, leaves: 22, size: 0.36 },
+  beet: { step: 0.4, h: 0.3, hue: 0.29, light: 0.16, leaves: 10, size: 0.42 },
+  bean: { step: 0.55, h: 1.15, hue: 0.27, light: 0.18, leaves: 18, size: 0.3 },
+};
+
+/** 畝ごとに種類の違う作物。葉は中央の脈で折れて、先へ向かって垂れる */
+function plants(seed: number, rows: { z: number; y: number; kind: Crop }[], length: number, grow: unknown): THREE.Mesh {
   const r = rng(seed);
   const pos: number[] = [], col: number[] = [], idx: number[] = [];
-  const v = new THREE.Vector3(), m = new THREE.Matrix4(), c = new THREE.Color();
-  for (const row of rows) for (let x = -length / 2 + 0.4; x < length / 2 - 0.3; x += 0.34) {
-    for (const side of [-0.32, 0.05, 0.42]) {
-      const n = 6;
-      const base = new THREE.Vector3(x + (r() - 0.5) * 0.16, row.y, row.z + side + (r() - 0.5) * 0.12);
-      const h = row.h * (0.7 + r() * 0.6);
-      for (let i = 0; i < n; i++) {
-        const yaw = (i / n) * Math.PI * 2 + r();
-        const lift = h * (0.25 + (0.75 * i) / n);
-        m.compose(base.clone().add(new THREE.Vector3(0, lift * 0.6, 0)), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0.35 + r() * 0.5)), new THREE.Vector3().setScalar(0.2 + h * 0.28));
-        const o = pos.length / 3;
-        for (const [a, b, d] of [[0, 0, 0], [0.5, 0.06, 0.24], [0.5, 0.06, -0.24], [0.5, 0, 0], [1, -0.12, 0]] as const) {
-          v.set(a, b, d).applyMatrix4(m);
-          pos.push(v.x, v.y, v.z);
-          c.setHSL(row.hue + (r() - 0.5) * 0.04, 0.5, 0.1 + r() * 0.12);
-          col.push(c.r, c.g, c.b);
-        }
-        idx.push(o, o + 1, o + 3, o, o + 3, o + 2, o + 1, o + 4, o + 3, o + 3, o + 4, o + 2);
+  const v = new THREE.Vector3(), c = new THREE.Color();
+  const leaf = (x: number, y: number, z: number, yaw: number, lift: number, size: number, width: number, hue: number, light: number) => {
+    const o = pos.length / 3, cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const cells = [[0, 0.03], [0.38, 0.5], [0.75, 0.4], [1, 0.02]] as const;
+    let px = 0, py = 0, ang = lift, last = 0;
+    for (const [s, w] of cells) {
+      px += Math.cos(ang) * (s - last) * size;
+      py += Math.sin(ang) * (s - last) * size;
+      ang -= 0.55;
+      last = s;
+      for (const e of [-1, 0, 1]) {
+        const side = e * w * width * size, up = Math.abs(e) * w * size * 0.22;
+        pos.push(x + cy * px - sy * side, y + py + up, z + sy * px + cy * side);
+        // 根もとは陰、葉先と縁は明るい
+        c.setHSL(hue + (r() - 0.5) * 0.02, 0.58, light * (0.4 + 0.75 * s + (e ? 0.12 : 0)));
+        col.push(c.r, c.g, c.b);
+      }
+    }
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) {
+      const k = o + i * 3 + j;
+      idx.push(k, k + 3, k + 1, k + 1, k + 3, k + 4);
+    }
+  };
+  const berry = (x: number, y: number, z: number, size: number, ripe: number) => {
+    const o = pos.length / 3;
+    c.setHSL(0.02 + (1 - ripe) * 0.2, 0.85, 0.22);
+    for (const [a, b, d] of [[0, 1, 0], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, -1, 0]] as const) {
+      v.set(a, b, d).multiplyScalar(size);
+      pos.push(x + v.x, y + v.y, z + v.z);
+      col.push(c.r, c.g, c.b);
+    }
+    for (let i = 0; i < 4; i++) {
+      const p = o + 1 + i, q = o + 1 + ((i + 1) % 4);
+      idx.push(o, q, p, o + 5, p, q);
+    }
+  };
+  for (const row of rows) {
+    const K = CROPS[row.kind];
+    const tall = K.h > 0.8;
+    for (let x = -length / 2 + 0.4; x < length / 2 - 0.3; x += K.step) for (const side of tall ? [-0.24, 0.24] : [-0.32, 0, 0.32]) {
+      const bx = x + (r() - 0.5) * 0.12, bz = row.z + side + (r() - 0.5) * 0.08;
+      const grown = 0.75 + r() * 0.4, spin = r() * 7;
+      for (let i = 0; i < K.leaves; i++) {
+        const u = (i + 0.5) / K.leaves;
+        const yaw = spin + i * 2.4;
+        const jitter = 0.8 + r() * 0.4;
+        if (tall) leaf(bx, row.y + u * K.h * grown, bz, yaw, 0.55 + r() * 0.4, K.size * jitter * (1.15 - 0.55 * u), 0.75, K.hue, K.light * (0.6 + 0.6 * u));
+        else leaf(bx, row.y + u * K.h * 0.5, bz, yaw, 0.35 + u * 1.0, K.size * jitter * (1.1 - 0.45 * u), row.kind === 'lettuce' ? 1.15 : 0.62, K.hue, K.light * (0.75 + 0.5 * u));
+      }
+      if (row.kind === 'vine') for (let i = 0; i < 5; i++) {
+        const a = r() * 7;
+        berry(bx + Math.cos(a) * 0.2, row.y + (0.25 + r() * 0.6) * K.h * grown, bz + Math.sin(a) * 0.2, 0.05 + r() * 0.025, r());
       }
     }
   }
@@ -95,7 +138,13 @@ function plants(seed: number, rows: { z: number; y: number; h: number; hue: numb
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
-  return new THREE.Mesh(g, new THREE.MeshStandardNodeMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.7 }));
+  const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.62 });
+  // 育成灯の光。葉が光を通すぶん、裏も少し明るい
+  const n: any = normalWorld;
+  m.emissiveNode = (attribute('color', 'vec3') as any).mul(vec3(0.95, 0.72, 0.88)).mul(n.y.abs().mul(0.5).add(0.3)).mul(grow as any);
+  const mesh = new THREE.Mesh(g, m);
+  mesh.name = 'crop';
+  return mesh;
 }
 
 /** アルカディア基地 */
@@ -213,10 +262,13 @@ export function createBase(field: HeightField): Base {
     l.position.set(gx, gy + h, G.z + z);
     group.add(l);
   }
-  const crop = plants(9, [{ z: -2.7, y: 0.92, h: 0.55, hue: 0.27 }, { z: -0.9, y: 0.92, h: 1.0, hue: 0.31 }, { z: 0.9, y: 0.92, h: 0.42, hue: 0.24 }, { z: 2.7, y: 0.92, h: 0.75, hue: 0.33 }], G.length - 2);
+  const crop = plants(9, [{ z: -2.7, y: 0.94, kind: 'bean' }, { z: -0.9, y: 0.94, kind: 'vine' }, { z: 0.9, y: 0.94, kind: 'beet' }, { z: 2.7, y: 0.94, kind: 'lettuce' }], G.length - 2, grow);
   crop.position.set(gx, gy, G.z);
   group.add(crop);
-  const glass = new THREE.MeshPhysicalNodeMaterial({ color: 0xe8dfd2, roughness: 0.18, metalness: 0, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false });
+  // 正面からは透けて、斜めから見るほど空が映り込む膜
+  const glass = new THREE.MeshPhysicalNodeMaterial({ color: 0xe8dfd2, roughness: 0.12, metalness: 0, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+  const facing: any = (normalView as any).dot(positionViewDirection).abs();
+  glass.opacityNode = facing.oneMinus().pow(3).mul(0.42).add(0.035);
   const shell = new THREE.Mesh(vault(G.r, G.length), glass);
   shell.position.set(gx, gy + 0.5, G.z);
   shell.renderOrder = 2;
