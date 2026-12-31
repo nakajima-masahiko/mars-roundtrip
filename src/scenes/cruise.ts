@@ -40,7 +40,8 @@ class SystemMap {
 
   constructor(ctx: SceneContext, sky: StarSky, maps: { earth: THREE.Texture; mars: THREE.Texture }) {
     const { scene } = this;
-    scene.add(sky.group, this.sunLight);
+    // 惑星の夜の側も、図として見分けられる明るさにする
+    scene.add(sky.group, this.sunLight, new THREE.AmbientLight(0xffffff, 1.1));
     const sunMat = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(9, 6.6, 3.9) });
     scene.add(new THREE.Mesh(new THREE.SphereGeometry(7, 48, 24), sunMat));
 
@@ -93,7 +94,7 @@ class SystemMap {
     s.position.set(Math.sin(az) * Math.cos(el) * d, Math.sin(el) * d, Math.cos(az) * Math.cos(el) * d);
     s.target.set(lerp(0, 8, u), 0, lerp(0, 4, u));
     s.fov = 42;
-    s.dolly = true;
+    s.dolly = lerp(0.76, 0.94, u);
     s.near = 1;
     s.far = 9000;
     s.exposure = 1;
@@ -183,7 +184,7 @@ export class CruiseScene extends SpaceScene {
     const s = this.shot;
     s.fade = Math.max(smooth(1.4 - t, 0, 1.4), smooth(t, 29.2, 30) * (1 - smooth(t, 30, 31)), smooth(t, 44.2, 45) * (1 - smooth(t, 45, 46.2)), 1 - Math.min(1, Math.abs(t - 57) / 0.7), smooth(t, 69, 70));
     s.note = undefined;
-    s.dolly = false;
+    s.dolly = 0;
     s.up.set(0, 1, 0);
     s.pitch = [-1.2, 1.2];
     s.control = 'orbit';

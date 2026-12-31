@@ -214,7 +214,14 @@ export class UI {
     // 通信が遅いときは、待っていることを伝える
     if (!app.waiting) this.waitFrom = 0;
     else this.waitFrom ||= performance.now();
-    $('wait').hidden = !this.waitFrom || performance.now() - this.waitFrom < 500;
+    const wait = $('wait');
+    const brief = !this.waitFrom || performance.now() - this.waitFrom < 500;
+    if (!brief) {
+      // これから始まる場面の絵を、ぼかして敷いておく
+      const still = `url("./stills/${p.index + 1}.jpg")`;
+      if (wait.dataset.still !== still) wait.style.setProperty('--still', (wait.dataset.still = still));
+    }
+    wait.hidden = brief;
 
     const cap = captionAt(p)?.text ?? '';
     if (cap !== this.caption) {
