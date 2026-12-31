@@ -9,7 +9,7 @@ import { Kit, latheGeo } from './kit';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type N = any;
 
-const R = 2.75, FRONT = 2.9, BACK = -3.6;
+const R = 2.75, FRONT = 2.9, BACK = -5.2;
 const UPRIGHT: [number, number, number] = [-Math.PI / 2, 0, 0];
 
 /** 壁の貼り紙。将棋の勝敗表、残りの日数、寄せ書き */
@@ -107,6 +107,7 @@ export class Lounge {
       { suit: 0x9aa58e, trim: 0x2f5a63, skin: 0xe0b290, hair: 0x2a1a12, long: true },
       { suit: 0x9aa58e, trim: 0xc8552b, skin: 0x8a5a3c, hair: 0x1a1210, long: true },
       { suit: 0x24405c, trim: 0x9fb8c4, skin: 0xe2b896, hair: 0x6e6a66 },
+      { suit: 0x24405c, trim: 0xe0b45a, skin: 0x7c4f36, hair: 0x0d0b0a },
     ];
     for (const look of looks) {
       await breathe();
@@ -166,6 +167,19 @@ export class Lounge {
       const a = (i / 16) * Math.PI * 2;
       k.add('metal', new THREE.CylinderGeometry(0.02, 0.02, 0.03, 8), { at: [Math.cos(a) * 0.855, 1.72 + Math.sin(a) * 0.855, FRONT - 0.08], rot: [Math.PI / 2, 0, 0] });
     }
+    // 後ろの壁と、通路への扉
+    const rear = new THREE.Shape();
+    rear.moveTo(-R - 0.1, 0);
+    rear.lineTo(R + 0.1, 0);
+    rear.lineTo(R + 0.1, 0.55);
+    rear.absarc(0, 0.55, R + 0.1, 0, Math.PI, false);
+    rear.lineTo(-R - 0.1, 0);
+    k.add('cream', new THREE.ShapeGeometry(rear, 48), { at: [0, 0, BACK] });
+    k.add('hullDark', new RoundedBoxGeometry(1.1, 2.16, 0.08, 3, 0.035), { at: [-1.15, 1.08, BACK + 0.02] });
+    k.add('white', new RoundedBoxGeometry(0.96, 2.02, 0.1, 3, 0.03), { at: [-1.15, 1.03, BACK + 0.04] });
+    k.box('window', 0.3, 0.42, 0.02, { at: [-1.15, 1.5, BACK + 0.095] });
+    k.rod('accent', [-0.8, 0.9, BACK + 0.13], [-0.8, 1.2, BACK + 0.13], 0.016, 8);
+    k.box('lamp', 0.5, 0.05, 0.05, { at: [-1.15, 2.26, BACK + 0.05] });
     // 天井ぎわに渡した、小さな灯りの列
     for (const s of [-1, 1]) for (let i = 0; i < 17; i++) {
       const u = i / 16, x = s * 1.72, y = 2.62 - 0.1 * Math.sin(((u * 4) % 1) * Math.PI), z = lerpZ(u);
@@ -247,6 +261,19 @@ export class Lounge {
       k.add('cloth', new RoundedBoxGeometry(0.15, 0.46, 1.04, 3, 0.05), { at: [R - 0.2, 0.7, -0.35 + e], rot: [0, 0, -0.14] });
     }
     k.add('accent', new RoundedBoxGeometry(0.13, 0.36, 0.36, 3, 0.05), { at: [R - 0.4, 0.66, -1.12], rot: [0.1, 0.3, -0.35] });
+    // 奥の台所。流し、湯沸かし、吊り戸棚
+    k.add('white', new RoundedBoxGeometry(2.1, 0.86, 0.58, 2, 0.02), { at: [1.15, 0.43, BACK + 0.32] });
+    k.box('wood', 2.16, 0.04, 0.64, { at: [1.15, 0.88, BACK + 0.33] });
+    for (let i = 0; i < 4; i++) {
+      k.add('cream', new RoundedBoxGeometry(0.48, 0.68, 0.03, 2, 0.012), { at: [0.36 + i * 0.527, 0.45, BACK + 0.62] });
+      k.box('metal', 0.16, 0.018, 0.02, { at: [0.36 + i * 0.527, 0.74, BACK + 0.65] });
+    }
+    k.add('wood', new RoundedBoxGeometry(1.6, 0.5, 0.32, 2, 0.02), { at: [0.95, 1.95, BACK + 0.17] });
+    k.box('lamp', 1.4, 0.018, 0.04, { at: [0.95, 1.69, BACK + 0.2] });
+    k.add('silver', latheGeo([[0.01, 0], [0.09, 0], [0.1, 0.05], [0.08, 0.2], [0.03, 0.24], [0.01, 0.25]], 24), { at: [1.5, 0.9, BACK + 0.32], rot: UPRIGHT });
+    for (let i = 0; i < 5; i++) k.add(i % 2 ? 'accent' : 'white', latheGeo([[0.01, 0], [0.032, 0], [0.04, 0.085], [0.036, 0.085], [0.01, 0.01]], 18), { at: [0.35 + i * 0.11, 0.9, BACK + 0.24], rot: UPRIGHT });
+    k.rod('silver', [1.95, 0.9, BACK + 0.14], [1.95, 1.16, BACK + 0.14], 0.014, 8);
+    k.rod('silver', [1.95, 1.16, BACK + 0.14], [1.95, 1.14, BACK + 0.34], 0.012, 8);
     this.group.add(k.build(false));
 
     const board = new THREE.Mesh(new THREE.PlaneGeometry(0.41, 0.41), new THREE.MeshStandardNodeMaterial({ map: boardArt(), roughness: 0.55 }));
@@ -281,7 +308,7 @@ export class Lounge {
     const window = new THREE.PointLight(0xc8602c, 1.1, 5, 1.4);
     window.position.set(0, 1.7, FRONT - 0.4);
     const fill = new THREE.PointLight(0xffb27a, 1.6, 6, 1.4);
-    fill.position.set(0.4, 2.3, -2.4);
+    fill.position.set(0.4, 2.3, -3.2);
     this.group.add(this.pendant, this.lamp, window, fill);
   }
 
@@ -315,7 +342,11 @@ export class Lounge {
     this.pendant.rotation.set(sway * 0.6, 0, sway);
     this.lamp.position.x = Math.sin(sway) * 1.3;
     this.lamp.intensity = 9 * (1 - 0.1 * Math.max(0, Math.sin(t * 0.9) * Math.sin(t * 13)) ** 2);
-    const [a, b, c, d] = this.crew as [Crew, Crew, Crew, Crew];
+    const [a, b, c, d, e] = this.crew as [Crew, Crew, Crew, Crew, Crew];
+    // 奥で茶をいれる
+    e.group.position.set(0.95, 0, BACK + 0.98);
+    e.group.rotation.y = Math.PI;
+    e.tend(t);
     a.group.position.set(-0.98, 0, 0.05);
     a.group.rotation.y = Math.PI / 2;
     a.think(t, Math.max(0, Math.sin(t * 0.7 + 0.4)) ** 3);
@@ -331,4 +362,4 @@ export class Lounge {
   }
 }
 
-const lerpZ = (u: number): number => BACK + 0.2 + u * (FRONT - BACK - 0.4);
+const lerpZ = (u: number): number => -3.4 + u * (FRONT + 3.2);

@@ -9,6 +9,8 @@ import { Kit, latheGeo } from './kit';
 type N = any;
 
 const FRONT = 1.42;
+/** 前の2席と、後ろの4席 */
+const SEATS: readonly (readonly [number, number])[] = [[0.62, 0], [-0.62, 0], [1.13, -3.1], [0.39, -3.1], [-0.39, -3.1], [-1.13, -3.1]];
 
 /** 計器盤の表示。左から、降下の道のり、姿勢、機器の状態 */
 function panel(): THREE.CanvasTexture {
@@ -93,11 +95,15 @@ export class Cabin {
     for (const [i, look] of [
       { suit: 0xd8d2c4, trim: 0xc8552b, skin: 0xc99473, hair: 0x15110f, helmet: true },
       { suit: 0xd8d2c4, trim: 0x2f5a63, skin: 0xe0b290, hair: 0x2a1a12, helmet: true },
+      { suit: 0xd8d2c4, trim: 0xe0b45a, skin: 0x7c4f36, hair: 0x0d0b0a, helmet: true },
+      { suit: 0xd8d2c4, trim: 0xc8552b, skin: 0x8a5a3c, hair: 0x1a1210, helmet: true },
+      { suit: 0xd8d2c4, trim: 0x9fb8c4, skin: 0xe2b896, hair: 0x6e6a66, helmet: true },
+      { suit: 0xd8d2c4, trim: 0x7a8f4a, skin: 0xb57f58, hair: 0x120e0c, helmet: true },
     ].entries()) {
       await breathe();
       const crew = createCrew(look);
       crew.group.children[1]!.visible = false;
-      crew.group.position.set(i ? -0.62 : 0.62, 0.05, 0);
+      crew.group.position.set(SEATS[i]![0], 0.05, SEATS[i]![1]);
       c.crew.push(crew);
       c.group.add(crew.group);
     }
@@ -109,12 +115,21 @@ export class Cabin {
     // 壁。前へすぼまる部屋を、四角い板で囲む
     const wall = (s: number, y: number, z: number, x: number, tilt: number) => k.at({ at: [s * x, y, z], rot: [0, (-s * Math.PI) / 2, 0] }, () => k.add('fabric', new RoundedBoxGeometry(0.93, 0.82, 0.12, 3, 0.05), { rot: [tilt, 0, 0] }));
     for (const s of [-1, 1]) {
-      for (let i = 0; i < 4; i++) for (const [y, x, tilt] of [[0.42, 1.6, 0], [1.24, 1.6, 0], [2.03, 1.44, 0.42]] as const) wall(s, y, 1.0 - i * 0.95, x, tilt);
-      k.rod('accent', [s * 1.48, 0.83, 0.9], [s * 1.48, 0.83, -1.9], 0.022, 10);
-      k.box('lamp', 0.03, 0.018, 2.9, { at: [s * 1.12, 2.33, -0.5] });
+      for (let i = 0; i < 6; i++) for (const [y, x, tilt] of [[0.42, 1.6, 0], [1.24, 1.6, 0], [2.03, 1.44, 0.42]] as const) wall(s, y, 1.0 - i * 0.95, x, tilt);
+      k.rod('accent', [s * 1.48, 0.83, 0.9], [s * 1.48, 0.83, -2.4], 0.022, 10);
+      k.box('lamp', 0.03, 0.018, 4.7, { at: [s * 1.12, 2.33, -1.4] });
     }
-    for (let i = 0; i < 4; i++) k.add('fabric', new RoundedBoxGeometry(2.3, 0.1, 0.92, 2, 0.04), { at: [0, 2.4, 1.0 - i * 0.95] });
-    k.box('hullDark', 3.2, 0.06, 4.2, { at: [0, 0, -0.4] });
+    for (let i = 0; i < 6; i++) k.add('fabric', new RoundedBoxGeometry(2.3, 0.1, 0.92, 2, 0.04), { at: [0, 2.4, 1.0 - i * 0.95] });
+    k.box('hullDark', 3.2, 0.06, 5.8, { at: [0, 0, -1.35] });
+    // 後ろの壁。荷物棚と、隣の区画への扉
+    k.box('hullDark', 3.4, 2.5, 0.12, { at: [0, 1.25, -4.3] });
+    k.add('white', new RoundedBoxGeometry(0.86, 1.8, 0.08, 3, 0.03), { at: [0, 0.98, -4.22] });
+    k.box('window', 0.3, 0.3, 0.02, { at: [0, 1.5, -4.172] });
+    k.box('lamp', 0.6, 0.04, 0.04, { at: [0, 2.0, -4.2] });
+    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
+      k.add(i === 1 ? 'accent' : 'white', new RoundedBoxGeometry(0.72, 0.46, 0.2, 3, 0.05), { at: [s * 0.98, 0.34 + i * 0.52, -4.16] });
+      k.box('hullDark', 0.76, 0.035, 0.22, { at: [s * 0.98, 0.34 + i * 0.52, -4.155] });
+    }
     // 窓のある前の壁
     k.box('hullDark', 3.2, 0.42, 0.16, { at: [0, 2.26, FRONT] });
     k.box('hullDark', 3.2, 1.36, 0.16, { at: [0, 0.68, FRONT] });
@@ -132,7 +147,7 @@ export class Cabin {
     k.add('dark', new RoundedBoxGeometry(0.42, 0.62, 1.15, 3, 0.05), { at: [0, 0.34, 0.5] });
     for (let i = 0; i < 12; i++) k.box(i % 4 ? 'metal' : 'accent', 0.05, 0.02, 0.05, { at: [-0.12 + (i % 3) * 0.12, 0.66, 0.2 + Math.floor(i / 3) * 0.17] });
     // 座席。背もたれは肩の高さまで
-    for (const x of [-0.62, 0.62]) k.at({ at: [x, 0, 0] }, () => {
+    for (const [x, z] of SEATS) k.at({ at: [x, 0, z] }, () => {
       k.add('white', new RoundedBoxGeometry(0.46, 0.68, 0.09, 3, 0.04), { at: [0, 0.79, -0.25], rot: [-0.06, 0, 0] });
       k.add('cloth', new RoundedBoxGeometry(0.38, 0.6, 0.08, 3, 0.035), { at: [0, 0.8, -0.18], rot: [-0.06, 0, 0] });
       k.add('cloth', new RoundedBoxGeometry(0.5, 0.12, 0.5, 3, 0.045), { at: [0, 0.44, 0.05] });
@@ -177,7 +192,7 @@ export class Cabin {
     this.fire.position.set(0, 1.75, FRONT - 0.3);
     // 頭上の青白い灯りと、窓からの赤い光がぶつかる
     const cool = new THREE.PointLight(0xa9c4ff, 2.4, 6, 1.3);
-    cool.position.set(0, 2.2, -1.5);
+    cool.position.set(0, 2.1, -1.7);
     this.group.add(this.fire, cool);
 
     // 窓の上から下げた、てるてる坊主
