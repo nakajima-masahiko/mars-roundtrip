@@ -137,7 +137,7 @@ export class ViewControl {
     camera.aspect = aspect;
     this.shift += ((this.aside ? 1 : 0) - this.shift) * (dt > 0 && !this.aside ? 1 - Math.exp(-dt * 1.6) : 1);
     if (this.shift > 0.002) {
-      const [x, y] = aspect > 1.1 ? [-0.17, 0] : [0, 0.17];
+      const [x, y] = aspect > 1.1 ? [-0.17, 0] : [0, 0.215];
       const w = aspect * 1000;
       camera.setViewOffset(w, 1000, x * w * this.shift, y * 1000 * this.shift, w, 1000);
     } else if (camera.view) camera.clearViewOffset();
