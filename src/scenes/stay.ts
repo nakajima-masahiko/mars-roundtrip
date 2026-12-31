@@ -267,6 +267,7 @@ export class StayScene extends TourScene {
   private readonly dash = new Dash();
   private readonly beam = new Beam();
   private readonly marks = new Marks();
+  private floor: Promise<Ground> | undefined;
   private footing: Promise<Ground> | undefined;
 
   /** 自分で歩くときの足場を用意する。建物の形から、通れない場所を調べる */
@@ -274,6 +275,13 @@ export class StayScene extends TourScene {
     this.footing ??= this.survey();
     this.footing.catch(() => (this.footing = undefined));
     return this.footing;
+  }
+
+  /** 談話室の中の足場 */
+  parlour(): Promise<Ground> {
+    this.floor ??= this.lounge.ground();
+    this.floor.catch(() => (this.floor = undefined));
+    return this.floor;
   }
 
   private async survey(): Promise<Ground> {
@@ -300,6 +308,7 @@ export class StayScene extends TourScene {
     // いったん朝の基地に戻してから、必要なところを変える
     const s = this.update(16), { site } = this, f = site.field, c = w.clock;
     const eye = s.position.set(w.x, w.eye, w.z);
+    if (w.room) return this.visit(w, s);
     const [el, az] = { morning: [27, 112], evening: [3.6, 262], night: [-8, 262] }[w.hour] as [number, number];
     // 影の範囲を歩く人に合わせる。細かく動かすと影のふちがちらつくので、4 m ごとに移す
     site.air.set(el, az, 0, new THREE.Vector3(Math.round(w.x / 4) * 4, 0, Math.round(w.z / 4) * 4));
@@ -386,6 +395,26 @@ export class StayScene extends TourScene {
     } else facing(w.yaw, w.pitch).add(eye);
     const gaze = s.target.clone().sub(eye).normalize();
     w.sight = w.indoors || w.seat === 'chase' ? null : night && gaze.dot(EARTH_DIR) > 0.95 ? 'earth' : dusk && gaze.dot(site.air.sunDir.value as THREE.Vector3) > 0.95 ? 'sun' : null;
+    return s;
+  }
+
+  /** 談話室の中を歩く */
+  private visit(w: Walk, s: Shot): Shot {
+    this.indoors = true;
+    this.lounge.setTime(w.clock, { morning: [0.62, 0.45, 0.3], evening: [0.2, 0.23, 0.29], night: [0.006, 0.006, 0.009] }[w.hour] as [number, number, number]);
+    s.cut = 91;
+    s.control = 'look';
+    s.floor = s.narrow = undefined;
+    s.breadth = 0.3;
+    s.near = 0.05;
+    s.far = 60;
+    s.pitch = [-1.3, 1.4];
+    s.fov = 58;
+    s.fade = w.dim * w.dim * (3 - 2 * w.dim);
+    s.exposure = 1.05;
+    s.bloom = 0.25;
+    w.sight = null;
+    s.target.set(-Math.sin(w.yaw) * Math.cos(w.pitch), Math.sin(w.pitch), -Math.cos(w.yaw) * Math.cos(w.pitch)).add(s.position);
     return s;
   }
 

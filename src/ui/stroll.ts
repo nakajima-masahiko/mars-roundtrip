@@ -1,5 +1,5 @@
 import type { App } from '../app';
-import { Walk, type Hour } from '../core/walk';
+import { Walk, type Ground, type Hour } from '../core/walk';
 import type { StayScene } from '../scenes/stay';
 import { phrases } from './phrase';
 
@@ -9,11 +9,14 @@ interface Spot {
   /** 最初に向く先 */
   look: [x: number, z: number];
   indoors?: boolean;
+  /** 談話室の中の座標で書く */
+  room?: boolean;
 }
 
 const SPOTS: readonly Spot[] = [
   { name: '基地の前', at: [22, 41], look: [-8, 6] },
   { name: '温室の中', at: [-24, 17], look: [-40, 17], indoors: true },
+  { name: '談話室', at: [-1.2, -2.7], look: [0.1, 0.5], indoors: true, room: true },
   { name: '氷の櫓', at: [66, 65], look: [59, 53] },
   { name: 'アンテナ', at: [-31, -13], look: [-46, -26] },
   { name: '着陸船', at: [146, -52], look: [165, -70] },
@@ -29,6 +32,14 @@ const NOTES: readonly (readonly [number, number, number, string])[] = [
   [10, -64, 32, '太陽電池の畑。砂嵐の季節には発電が減るので、明かりを落として待ちます。'],
   [36, 37, 12, '燃料をつくる機械とタンク。火星の空気と氷から、帰りの燃料と酸素をつくります。'],
   [2, 3, 46, '居住棟。かぶせた土が、宇宙から来る放射線と、夜の寒さを防ぎます。'],
+];
+/** 談話室の中のはなし */
+const ROOM: typeof NOTES = [
+  [1.3, -4.3, 1.7, '小さな台所。水は、息や洗い物からも集めて、くり返し使います。'],
+  [1.95, 0.95, 1.1, '古い歌を弾く人。楽器は、地球から持ってきた数少ない私物です。'],
+  [0, 2.9, 1.3, '丸い窓。厚い板を重ねて、外の薄い空気と部屋の空気を隔てています。'],
+  [-2.4, 1.3, 1.3, '本と道具の棚。帰るときは、次の6人のために残していきます。'],
+  [0, 0, 2.2, '将棋を指す二人。帰りの日まで、勝ち負けを壁に書き続けています。'],
 ];
 /** 空を見上げたときのはなし */
 const SIGHTS = {
@@ -59,6 +70,8 @@ export class Stroll {
   private stick = { x: 0, y: 0 };
   private readonly note = el('p', 'walknote');
   private since = 0;
+  private outside: Ground | null = null;
+  private parlour: Ground | null = null;
   private readonly touch = matchMedia('(pointer: coarse)').matches;
   private readonly seat = button('運転席から見る', () => this.walk.board(this.walk.seat === 'cab' ? 'chase' : 'cab'));
 
@@ -91,7 +104,8 @@ export class Stroll {
   /** 場所を用意して、歩き始める */
   async start(): Promise<void> {
     const scene = (await this.app.prepare('stay')) as StayScene;
-    this.walk.ground = await scene.ground();
+    this.outside = await scene.ground();
+    this.parlour = await scene.parlour();
     this.go(SPOTS[0]!);
     this.setHour('morning');
     this.since = this.walk.clock;
@@ -126,7 +140,7 @@ export class Stroll {
     if (w.clock - this.since < 7) text = this.help;
     else if (w.sight) text = SIGHTS[w.sight];
     else {
-      text = NOTES.find(([x, z, r]) => Math.hypot(w.x - x, w.z - z) < r)?.[3] ?? '';
+      text = (w.room ? ROOM : NOTES).find(([x, z, r]) => Math.hypot(w.x - x, w.z - z) < r)?.[3] ?? '';
     }
     if (text === this.note.dataset.text) return;
     this.note.dataset.text = text;
@@ -141,11 +155,13 @@ export class Stroll {
 
   private board(): void {
     this.since = this.walk.clock;
+    this.walk.ground = this.outside;
     this.walk.board('chase');
   }
 
   private go(s: Spot): void {
-    this.walk.place(...s.at, Math.atan2(s.at[0] - s.look[0], s.at[1] - s.look[1]), s.indoors);
+    this.walk.ground = s.room ? this.parlour : this.outside;
+    this.walk.place(...s.at, Math.atan2(s.at[0] - s.look[0], s.at[1] - s.look[1]), s.indoors, s.room);
   }
 
   private setHour(h: Hour): void {
