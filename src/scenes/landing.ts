@@ -199,11 +199,16 @@ export class LandingScene extends SpaceScene {
     s.bloom = 0.4;
     this.readout = { altitudeOf: '火星', altitudeKm: h / 1000 };
     if (t < 40) {
-      // 機体の斜め上から、近づく地面を見る
+      // 機体の斜め上から見る。目指す基地と着陸場が、向こうの足もとで大きくなっていく
       s.cut = 2;
-      const a = lerp(2.5, 1.75, ease(ramp(t, 26, 40)));
-      s.position.copy(body.position).add(new THREE.Vector3(Math.cos(a) * 34, lerp(27, 13, ramp(t, 26, 40)), Math.sin(a) * 34));
-      s.target.copy(body.position).add(new THREE.Vector3(0, lerp(-6, 0, ramp(t, 26, 40)), 0));
+      const k = ramp(t, 26, 40);
+      const goal = new THREE.Vector3(PAD.x * 0.6, rest, PAD.z * 0.6);
+      const down = Math.atan2(h, Math.max(1, goal.x - body.position.x));
+      const pitch = Math.min(down - 0.2, 1.18), rise = pitch - 0.17;
+      const a = lerp(2.75, 3.0, ease(k));
+      const away = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      s.position.copy(body.position).addScaledVector(away, 41 * Math.cos(rise)).add(new THREE.Vector3(0, 3 + 41 * Math.sin(rise), 0));
+      s.target.copy(s.position).addScaledVector(away, -41 * Math.cos(pitch)).add(new THREE.Vector3(0, -41 * Math.sin(pitch), 0));
       s.fov = 50;
       s.shake = 0.03;
       return s;
