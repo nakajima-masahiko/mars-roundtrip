@@ -88,8 +88,11 @@ h1 { font-size: clamp(38px, 7.4vw, 92px); line-height: 1.12; font-weight: 700; l
 #start:disabled { background: rgba(255, 255, 255, 0.16); color: var(--ink); cursor: default; font-weight: 500; }
 #go { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
 #go button { margin: 0; }
-#startsound { height: 56px; border-radius: 28px; padding: 0 22px; background: rgba(255, 255, 255, 0.2); }
-#startsound:hover { background: rgba(255, 255, 255, 0.24); }
+#startsound, #resume { height: 56px; border-radius: 28px; padding: 0 22px; background: rgba(38, 42, 50, 0.78); }
+#resume { display: grid; align-content: center; line-height: 1.25; }
+#resume[hidden] { display: none; }
+#resume small { font-size: 13px; color: var(--ink); opacity: 0.85; }
+#startsound:hover, #resume:hover { background: rgba(70, 76, 88, 0.85); }
 #outro { background: rgba(0, 0, 0, 0.35); align-content: center; justify-items: center; text-align: center; padding: 24px; animation: in 2s; }
 #outro h2 { font-size: clamp(32px, 5vw, 60px); line-height: 1.2; }
 #outro p { margin-top: 12px; }
@@ -149,6 +152,6 @@ input[type="radio"] { width: 18px; height: 18px; accent-color: var(--mars); marg
   h1 { font-size: 34px; }
   #intro p { margin-top: 8px; }
   #go { margin-top: 12px; }
-  #start, #startsound { height: 46px; }
+  #start, #startsound, #resume { height: 46px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01s !important; animation-duration: 0.01s !important; } }

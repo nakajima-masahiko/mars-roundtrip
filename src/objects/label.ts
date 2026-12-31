@@ -13,7 +13,7 @@ export class Tag {
     this.sprite = new THREE.Sprite(mat);
     this.sprite.renderOrder = 20;
     // 文字の板には左右に余白があるので、その分を詰める
-    const side = ((w - text.length * 60) / 2 - 20) / w;
+    const side = ((w - text.length * 60) / 2 - 34) / w;
     const [x, y] = { above: [0.5, -0.35], below: [0.5, 1.4], left: [1 - side, 0.42], right: [side, 0.42] }[place] as [number, number];
     this.sprite.center.set(x, y);
   }
