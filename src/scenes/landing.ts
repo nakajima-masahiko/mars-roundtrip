@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { breathe, curve, ease, lerp, ramp, smooth, track } from '../core/math';
+import { Cabin } from '../objects/cabin';
 import { EntryGlow } from '../objects/effects';
 import { environment } from '../objects/env';
 import { createMars, type Planet } from '../objects/planet';
@@ -11,6 +12,8 @@ import { SpaceScene } from './space';
 import type { Shot } from './types';
 
 const R = 3_389_500;
+/** 突入の途中で、操縦席の中へ切り替える時刻 */
+const INSIDE = 18.6;
 
 /** 場面5: 降下と着陸。切り離し、大気圏突入、逆噴射、接地 */
 export class LandingScene extends SpaceScene {
@@ -21,6 +24,9 @@ export class LandingScene extends SpaceScene {
   private site!: MarsSite;
   private readonly entryLight = new THREE.PointLight(0xffa060, 0, 60, 1.4);
   private onGround = false;
+  private readonly inside = new THREE.Scene();
+  private cabin!: Cabin;
+  private indoors = false;
 
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
@@ -45,15 +51,20 @@ export class LandingScene extends SpaceScene {
     });
     await breathe();
     this.shadows(60);
+    this.cabin = await Cabin.create();
+    await breathe();
+    this.inside.add(this.cabin.group);
+    this.inside.environment = environment(renderer, { sun: new THREE.Vector3(0, 0, 1), sunPower: 0, space: [0.13, 0.14, 0.16], planet: new THREE.Vector3(0, 0, 1), planetEdge: 0.8, planetColor: [1.1, 0.45, 0.16] });
+    await breathe();
     this.site = await marsSite(this.ctx);
   }
 
   override get views(): THREE.Scene[] {
-    return [this.scene, this.site.scene];
+    return [this.scene, this.inside, this.site.scene];
   }
 
   override get active(): THREE.Scene {
-    return this.onGround ? this.site.scene : this.scene;
+    return this.onGround ? this.site.scene : this.indoors ? this.inside : this.scene;
   }
 
   private readonly camA = track([[0, 17, 9, 34], [12, 26, 7, 21]]);
@@ -68,8 +79,10 @@ export class LandingScene extends SpaceScene {
     s.floor = undefined;
     s.control = 'orbit';
     s.shake = 0;
-    s.fade = Math.max(smooth(1 - t, 0, 1), 1 - Math.min(1, Math.abs(t - 12) / 0.7), 1 - Math.min(1, Math.abs(t - 26) / 0.7), 1 - Math.min(1, Math.abs(t - 40) / 0.4), 1 - Math.min(1, Math.abs(t - 47) / 0.35), smooth(t, 59.2, 60));
+    s.fade = Math.max(smooth(1 - t, 0, 1), 1 - Math.min(1, Math.abs(t - 12) / 0.7), 1 - Math.min(1, Math.abs(t - INSIDE) / 0.3), 1 - Math.min(1, Math.abs(t - 26) / 0.7), 1 - Math.min(1, Math.abs(t - 40) / 0.4), 1 - Math.min(1, Math.abs(t - 47) / 0.35), smooth(t, 59.2, 60));
     this.onGround = t >= 26;
+    this.indoors = t >= INSIDE && t < 26;
+    s.breadth = undefined;
     if (this.onGround) return this.descend(t, s);
 
     const mesh = this.mars.mesh;
@@ -123,6 +136,23 @@ export class LandingScene extends SpaceScene {
     s.bloom = 0.32;
     s.shake = 0.05 * entry;
     this.readout = { altitudeOf: '火星', altitudeKm: alt / 1000, speedKmS: lerp(5.6, 2.4, ease(u)) };
+    if (this.indoors) {
+      const v = ramp(t, INSIDE, 26);
+      this.cabin.power.value = lerp(1, 0.3, ease(ramp(v, 0.55, 1))) * (1 + 0.07 * Math.sin(t * 41));
+      this.cabin.setTime(t, lerp(1, 0.55, v), u * 0.8);
+      this.inside.environmentIntensity = 0.3;
+      s.cut = 5;
+      s.control = 'look';
+      s.breadth = 0.35;
+      s.near = 0.05;
+      s.far = 50;
+      s.position.set(lerp(0.22, 0.05, v), 1.82, lerp(-2.0, -1.55, v));
+      s.target.set(0, 1.4, 1.4);
+      s.fov = 50;
+      s.exposure = 1.1;
+      s.bloom = 0.3;
+      s.shake = 0.012 * lerp(1, 0.5, v);
+    }
     return s;
   }
 
@@ -208,6 +238,7 @@ export class LandingScene extends SpaceScene {
   }
 
   override beforeRender(camera: THREE.PerspectiveCamera): void {
+    if (this.indoors) return;
     if (this.onGround) this.site.prepare(camera);
     else super.beforeRender(camera);
   }
