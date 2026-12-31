@@ -46,7 +46,7 @@ export class ReturnScene extends SpaceScene {
     await breathe();
     this.ship = createShip();
     this.capsule = createCapsule();
-    this.glow = new EntryGlow(2.6, 40, [4.2, 2.6, 1.7], [1.9, 0.52, 0.16]);
+    this.glow = new EntryGlow({ radius: 2.5, tail: 0.9, length: 3.4 }, 40, [4.2, 2.6, 1.7], [1.9, 0.52, 0.16]);
     this.capsule.add(this.glow.group, this.entryLight);
     this.entryLight.position.set(0, 0, 4);
     this.scene.add(this.earth.mesh, this.ship.group, this.capsule);

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, Loop, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, float, hash, instancedBufferAttribute, min, mix, modelWorldMatrixInverse,
-  mx_noise_float, normalWorld, positionGeometry, positionLocal, positionWorld, screenCoordinate, screenSize, select, smoothstep, uniform, uv, varying, vec2, vec3, vec4,
+  mx_noise_float, positionGeometry, positionLocal, screenCoordinate, screenSize, select, smoothstep, uniform, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { rng } from '../core/math';
 
@@ -209,63 +209,90 @@ export class Particles {
   }
 }
 
-/** 大気圏突入の光。鈍い面を +z に向けた機体を包む */
+/** 突入する機体のおおよその形。光が機体の向こう側に隠れることを計算に使う */
+export interface EntryBody {
+  /** 耐熱面の半径（m） */
+  radius: number;
+  /** 後ろの端の半径 */
+  tail: number;
+  /** 前後の長さ */
+  length: number;
+}
+
+const ENTRY_STEPS = 18;
+
+/**
+ * 大気圏突入の光。鈍い面を +z に向けた機体を包む。
+ * 円柱の中を視線に沿って調べ、耐熱面の前で光る衝撃波と、後ろへ流れる炎を積み重ねる。
+ */
 export class EntryGlow {
   readonly group = new THREE.Group();
   readonly power: N = uniform(1);
   readonly time: N = uniform(0);
 
-  constructor(radius: number, wake: number, hot: [number, number, number], cool: [number, number, number]) {
-    const layers = [
-      { r: 1.1, len: 0.4, gain: 0.4, sharp: 1.5 },
-      { r: 1.3, len: 0.75, gain: 0.36, sharp: 1.2 },
-      { r: 1.62, len: 1.15, gain: 0.24, sharp: 1.0 },
-    ];
-    layers.forEach((l, i) => {
-      const pts: THREE.Vector2[] = [];
-      const R = radius * l.r;
-      for (let j = 0; j <= 14; j++) {
-        const a = (j / 14) * (Math.PI / 2);
-        pts.push(new THREE.Vector2(Math.sin(a) * R + 1e-3, Math.cos(a) * R * 0.42 + radius * 0.14 * (i + 0.4)));
-      }
-      const L = wake * l.len;
-      for (let j = 1; j <= 26; j++) {
-        const u = j / 26;
-        pts.push(new THREE.Vector2(R * (1 + 0.42 * Math.sin(Math.min(1, u * 1.4) * Math.PI) - 0.62 * u), -u * L));
-      }
-      const g = new THREE.LatheGeometry(pts, 72);
-      g.rotateX(Math.PI / 2);
-      const mat = new THREE.NodeMaterial();
-      mat.transparent = true;
-      mat.blending = THREE.AdditiveBlending;
-      mat.depthWrite = false;
-      mat.side = THREE.DoubleSide;
-      mat.colorNode = Fn(() => {
-        const p: N = positionLocal;
-        const v: N = (cameraPosition as N).sub(positionWorld).normalize();
-        const f: N = (normalWorld as N).dot(v).abs();
-        // 薄い殻なので、縁ほど厚く光って見える。輪郭そのものはぼかす
-        const facing: N = f.oneMinus().pow(l.sharp).mul(0.6).add(i ? 0.3 : 0.5).mul(smoothstep(0, 0.95, f).pow(1.4)).mul(2.1);
-        const back: N = p.z.negate().div(L).clamp(0, 1);
-        const front: N = smoothstep(-0.2 * radius, 0.75 * radius, p.z);
-        // 頭の側で筋が一点に集まらないよう、向きではなく位置でゆらす
-        const ang: N = p.xy.div(R);
-        // 前から後ろへ流れる筋
-        const q: N = vec3(ang.mul(3.2 + i), p.z.div(radius).mul(0.5).add(this.time.mul(5.5 + i)));
-        const n: N = mx_noise_float(q).mul(0.6).add(mx_noise_float(q.mul(vec3(3.1, 3.1, 1.7))).mul(0.4));
-        // 外側の層は正面では消し、輪に見えないようにする
-        const only: N = i ? smoothstep(0.2 * radius, -1.7 * radius, p.z) : float(1);
-        const streak: N = n.mul(1.5).add(0.62).max(0);
-        // 耐熱面では中央をおさえ、縁へ向かって明るくする
-        const rim: N = p.xy.div(R).dot(p.xy.div(R)).mul(0.5).add(0.12);
-        const body: N = back.oneMinus().pow(1.7).mul(mix(streak, float(1), front.mul(0.94)));
-        const c: N = mix(vec3(...cool), vec3(...hot), front.mul(0.85).add(back.oneMinus().pow(5).mul(0.35)).clamp(0, 1));
-        return vec4(c.mul(body).mul(facing).mul(front.mul(0.35).add(0.75)).mul(mix(float(1), rim, front)).mul(l.gain).mul(only).mul(this.power), 1);
-      })();
-      const m = new THREE.Mesh(g, mat);
-      m.renderOrder = 7 + i;
-      m.frustumCulled = false;
-      this.group.add(m);
-    });
+  constructor(body: EntryBody, wake: number, hot: [number, number, number], cool: [number, number, number]) {
+    const a = body.radius;
+    const R = a * 2, front = a * 0.8, L = wake + front;
+    const hull = new THREE.CylinderGeometry(R, R, L, 40, 1);
+    hull.rotateX(Math.PI / 2);
+    hull.translate(0, 0, front - L / 2);
+    const mat = new THREE.NodeMaterial();
+    mat.transparent = true;
+    mat.blending = THREE.AdditiveBlending;
+    mat.depthWrite = false;
+    mat.colorNode = Fn(() => {
+      const eye: N = (modelWorldMatrixInverse as N).mul(vec4(cameraPosition, 1)).xyz;
+      const p0: N = (positionLocal as N).toVar();
+      const d: N = p0.sub(eye).normalize().toVar();
+      const A: N = d.xy.dot(d.xy).max(1e-5).toVar();
+      const B: N = p0.xy.dot(d.xy).toVar();
+      const C: N = p0.xy.dot(p0.xy).sub(R * R);
+      const side: N = B.negate().add(B.mul(B).sub(A.mul(C)).max(0).sqrt()).div(A);
+      const dz: N = select(d.z.abs().lessThan(1e-4), float(1e-4), d.z).toVar();
+      const plane: N = select(dz.greaterThan(0), float(front).sub(p0.z), float(front - L).sub(p0.z)).div(dz).abs();
+      // 機体の円錐に当たったら、そこで打ち切る
+      const slope = (a - body.tail) / body.length;
+      const w: N = float(a).add(p0.z.mul(slope));
+      const a2: N = A.sub(d.z.mul(d.z).mul(slope * slope)).toVar();
+      const b2: N = B.sub(w.mul(d.z).mul(slope)).toVar();
+      const c2: N = p0.xy.dot(p0.xy).sub(w.mul(w)).toVar();
+      const disc: N = b2.mul(b2).sub(a2.mul(c2)).toVar();
+      const tCone: N = b2.negate().sub(disc.max(0).sqrt()).div(select(a2.abs().lessThan(1e-5), float(1e-5), a2)).toVar();
+      const zCone: N = p0.z.add(d.z.mul(tCone));
+      const far = float(1e6);
+      const hitCone: N = select(disc.greaterThan(0).and(tCone.greaterThan(0)).and(zCone.lessThan(a * 0.17)).and(zCone.greaterThan(-body.length)), tCone, far);
+      // 耐熱面はふくらんでいるので、中ほどの深さの円板とみなす
+      const tDisc: N = float(a * 0.17).sub(p0.z).div(dz).toVar();
+      const onDisc: N = p0.xy.add(d.xy.mul(tDisc)).length();
+      const hitDisc: N = select(tDisc.greaterThan(0).and(onDisc.lessThan(a * (1 + slope * 0.17))).and(dz.lessThan(0)), tDisc, far);
+      const tBack: N = float(-body.length).sub(p0.z).div(dz).toVar();
+      const hitBack: N = select(tBack.greaterThan(0).and(p0.xy.add(d.xy.mul(tBack)).length().lessThan(body.tail)).and(dz.greaterThan(0)), tBack, far);
+      const span: N = min(min(side, plane), min(hitCone, min(hitDisc, hitBack))).max(0).toVar();
+      const dt: N = span.div(ENTRY_STEPS).toVar();
+      const jitter: N = hash(screenCoordinate.x.add(screenCoordinate.y.mul(4096)));
+      const sum: N = vec3(0).toVar();
+      Loop(ENTRY_STEPS, ({ i }: N) => {
+        const p: N = p0.add(d.mul(dt.mul(float(i).add(jitter)))).div(a).toVar();
+        const r: N = p.xy.length().toVar();
+        // 耐熱面のすぐ前にできる、お椀形の衝撃波。深さは波の前面からの距離
+        const deep: N = float(0.5).sub(r.pow(3).mul(0.36)).sub(p.z).toVar();
+        const shock: N = smoothstep(0, 0.12, deep).mul(deep.max(0).mul(-3).exp()).mul(r.div(1.3).pow(6).negate().exp());
+        // 肩からはがれて後ろへ流れる炎
+        const u: N = p.z.negate().mul(a / wake).clamp(0, 1).toVar();
+        const width: N = float(1.16).add(u.pow(0.6).mul(0.35)).toVar();
+        const ring: N = r.div(width).toVar();
+        const sheet: N = ring.pow(5).mul(-1.4).exp().mul(mix(ring.mul(ring).mul(0.8).add(0.2), float(1), smoothstep(0.1, 0.5, u)));
+        const flow: N = mx_noise_float(vec3(p.xy.mul(2.6), p.z.mul(0.42).add(this.time.mul(5)))).toVar();
+        const lick: N = flow.mul(1.7).add(0.55).max(0);
+        const fire: N = sheet.mul(lick).mul(smoothstep(0.15, -0.25, p.z)).mul(u.mul(-3.6).exp()).mul(u.oneMinus());
+        const heat: N = u.mul(-5).exp().mul(flow.mul(0.5).add(0.8)).clamp(0, 1);
+        sum.addAssign(mix(vec3(...hot), vec3(...cool), smoothstep(0.75, 1.4, r)).mul(shock).mul(2.3).add(mix(vec3(...cool), vec3(...hot), heat.mul(0.6)).mul(fire).mul(0.75)));
+      });
+      return vec4(sum.mul(dt.div(a)).mul(this.power), 1);
+    })();
+    const m = new THREE.Mesh(hull, mat);
+    m.renderOrder = 7;
+    m.frustumCulled = false;
+    this.group.add(m);
   }
 }
