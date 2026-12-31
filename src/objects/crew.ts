@@ -10,6 +10,8 @@ export interface CrewLook {
   hair: number;
   /** 結んだ長い髪 */
   long?: boolean;
+  /** 与圧服のヘルメット。透明な面はなく、前だけ開けて見せる */
+  helmet?: boolean;
 }
 
 export interface Crew {
@@ -105,6 +107,11 @@ export function createCrew(look: CrewLook): Crew {
   if (look.long) {
     head.add(hair, ball(0.05), [0, 0.13, -0.125], [0.9, 1, 0.8]);
     head.add(hair, lathe([[0.001, -0.2], [0.02, -0.17], [0.036, -0.06], [0.03, 0.03], [0.001, 0.05]], 16), [0, 0.1, -0.142], [1, 1, 0.7], [0.12, 0, 0]);
+  }
+  if (look.helmet) {
+    head.add(0xe9e6de, new THREE.SphereGeometry(0.158, 32, 22, Math.PI * 0.88, Math.PI * 1.24, 0, Math.PI * 0.82), [0, 0.1, -0.012], [0.93, 1.06, 1]);
+    head.add(trim, lathe([[0.118, 0], [0.13, 0.006], [0.13, 0.036], [0.118, 0.042]], 32), [0, -0.045, -0.012]);
+    head.add(trim, new RoundedBoxGeometry(0.03, 0.2, 0.014, 2, 0.006), [0, 0.15, -0.164], [1, 1, 1], [-0.22, 0, 0]);
   }
   const neck = new THREE.Group();
   neck.position.y = 1.52;
