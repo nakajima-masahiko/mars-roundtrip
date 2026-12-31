@@ -1,12 +1,14 @@
 import * as THREE from 'three/webgpu';
 import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
+import { Cupola } from '../objects/cupola';
 import type { Plume } from '../objects/effects';
 import { environment } from '../objects/env';
 import { Tag } from '../objects/label';
 import { createFullShip, shipPlumes, type FullShip } from '../objects/fleet';
 import { loadCraters } from '../objects/terrain';
-import { createMars, createPhobos, type Planet } from '../objects/planet';
+import { createMars, createPhobos, groundTrack, type Planet } from '../objects/planet';
 import { loadValles, RELIEF } from '../objects/valles';
+import { StarSky } from '../objects/stars';
 import { STAR_TILT, SpaceScene, galaxyTilt } from './space';
 import type { Shot } from './types';
 
@@ -17,6 +19,9 @@ const DEG = Math.PI / 180;
 const dirOf = (lon: number, lat: number) => new THREE.Vector3(
   Math.cos(lat * DEG) * Math.cos(lon * DEG), Math.sin(lat * DEG), -Math.cos(lat * DEG) * Math.sin(lon * DEG),
 );
+
+/** 観測室の場面が始まる時刻 */
+const WINDOW = 32;
 
 const GALAXY = galaxyTilt(new THREE.Vector3(-0.5, -0.1, 1), new THREE.Vector3(0.7, 1, 0));
 
@@ -29,13 +34,27 @@ export class ArrivalScene extends SpaceScene {
   private readonly glow = new THREE.PointLight(0xbfd0ff, 0, 160, 1.6);
 
   private phobos!: THREE.Mesh;
+  /** 観測室から見る場面。室内と、窓の外の火星 */
+  private readonly inside = new THREE.Scene();
+  private cupola!: Cupola;
+  private outside!: Planet;
+  private indoors = false;
+
+  override get views(): THREE.Scene[] {
+    return [this.scene, this.inside];
+  }
+
+  override get active(): THREE.Scene {
+    return this.indoors ? this.inside : this.scene;
+  }
+
   private readonly phobosTag = new Tag('フォボス', 0.03, '#e8ddd0', 'above');
 
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
-    const [color, relief, vallesColor, vallesRelief] = await Promise.all([
+    const [color, relief, vallesColor, vallesRelief, insideSky] = await Promise.all([
       assets.texture('mars_color'), assets.texture('mars_relief'), assets.texture('valles_color'), assets.texture('valles_relief'),
-      this.loadSky(), assets.buffer('valles_height.bin'),
+      StarSky.load(assets), this.loadSky(), assets.buffer('valles_height.bin'),
     ]);
     await loadCraters();
     this.mars = createMars({ color, relief, vallesColor, vallesRelief }, quality.atmosphereSteps);
@@ -58,6 +77,16 @@ export class ArrivalScene extends SpaceScene {
     });
     await breathe();
     this.shadows(66);
+    await breathe();
+    this.outside = createMars({ color, relief, vallesColor, vallesRelief }, quality.atmosphereSteps);
+    this.outside.mesh.scale.setScalar(R);
+    insideSky.brightness.value = 0.5;
+    insideSky.setOrientation(STAR_TILT);
+    await breathe();
+    this.cupola = await Cupola.create();
+    this.inside.add(insideSky.group, this.outside.mesh, this.cupola.group);
+    await breathe();
+    this.inside.environment = environment(renderer, { sun: new THREE.Vector3(0, 0, 1), sunPower: 0, space: [0.1, 0.105, 0.12], planet: new THREE.Vector3(0, -0.4, 1), planetEdge: 0.75, planetColor: [0.95, 0.48, 0.25] });
   }
 
   private readonly camA = track([[0, 88, 34, -196], [20, 46, 22, -150]]);
@@ -66,6 +95,7 @@ export class ArrivalScene extends SpaceScene {
   update(t: number): Shot {
     const s = this.shot;
     s.near = 1;
+    s.control = 'orbit';
     this.sky.setOrientation(t < 20 ? GALAXY : STAR_TILT);
     s.shake = 0;
     s.note = undefined;
@@ -73,6 +103,7 @@ export class ArrivalScene extends SpaceScene {
     this.ship.setTime(t);
     this.valles.visible = false;
     this.ship.group.visible = true;
+    this.indoors = false;
     this.readout = {};
     const burn = smooth(t, 44, 45) * (1 - smooth(t, 57.5, 58.8));
     const flicker = 1 + 0.05 * Math.sin(t * 47) + 0.04 * Math.sin(t * 31.3);
@@ -82,7 +113,7 @@ export class ArrivalScene extends SpaceScene {
       p.time.value = t;
     }
     this.glow.intensity = burn * 2600 * flicker;
-    s.fade = Math.max(smooth(1.6 - t, 0, 1.6), smooth(t, 19, 20) * (1 - smooth(t, 20, 21.2)), smooth(t, 40, 41) * (1 - smooth(t, 41, 42)), smooth(t, 59, 60));
+    s.fade = Math.max(smooth(1.6 - t, 0, 1.6), smooth(t, 19, 20) * (1 - smooth(t, 20, 21.2)), 1 - Math.min(1, Math.abs(t - WINDOW) / 0.8), smooth(t, 40, 41) * (1 - smooth(t, 41, 42)), smooth(t, 59, 60));
     const mesh = this.mars.mesh;
     this.phobos.visible = t < 20;
     this.phobosTag.opacity = smooth(t, 16.8, 17.6) * (1 - smooth(t, 18.8, 19.4));
@@ -113,11 +144,12 @@ export class ArrivalScene extends SpaceScene {
     }
 
     this.sun.intensity = 2.6;
+    if (t >= WINDOW && t < 41) return this.window(t);
     if (t < 41) {
       // 峡谷に沿って東へ
       this.ship.group.visible = false;
       this.valles.visible = true;
-      const u = ramp(t, 20, 41);
+      const u = ramp(t, 20, WINDOW) * 0.72;
       const lon = lerp(-88, -62, u), lat = lerp(-9.4, -12.2, u);
       const alt = lerp(150_000, 82_000, ease(u));
       const up = dirOf(lon, lat);
@@ -164,7 +196,40 @@ export class ArrivalScene extends SpaceScene {
     return s;
   }
 
+  /** 観測室の窓から、6人のうちの3人が火星を見る */
+  private window(t: number): Shot {
+    const s = this.shot;
+    const u = ramp(t, WINDOW, 41);
+    this.indoors = true;
+    this.cupola.setTime(t);
+    this.cupola.glow.intensity = 3.2;
+    this.inside.environmentIntensity = 0.16;
+    // 火星が窓の下半分を占めるように、足元の向きを手前へ傾ける
+    const up = new THREE.Vector3(0.16, 0.84, -0.52).normalize();
+    const alt = 420_000;
+    const mesh = this.outside.mesh;
+    mesh.position.copy(up).multiplyScalar(-R - alt);
+    mesh.quaternion.copy(groundTrack(-86, -11, 80, u * 0.05)).premultiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up));
+    this.outside.sunDirection.set(0.72, 0.62, 0.12).normalize();
+    s.cut = 3;
+    s.control = 'look';
+    s.breadth = 0.5;
+    s.near = 0.05;
+    s.far = 1.2e7;
+    s.position.set(lerp(-0.34, 0.12, u), lerp(0.02, 0.1, u), lerp(-3.9, -3.3, u));
+    s.target.set(0.05, -0.02, 0);
+    s.fov = 50;
+    s.exposure = 1.1;
+    s.bloom = 0.22;
+    this.readout = { altitudeOf: '火星', altitudeKm: alt / 1000 };
+    return s;
+  }
+
   override beforeRender(camera: THREE.PerspectiveCamera): void {
+    if (this.indoors) {
+      this.outside.update(camera);
+      return;
+    }
     super.beforeRender(camera);
     if (this.phobosTag.sprite.visible) this.phobosTag.update(camera);
   }
