@@ -8,6 +8,7 @@ import { Gulls } from '../objects/gulls';
 import { EarthSea, waveHeight, waveNormal } from '../objects/ocean';
 import { createEarth, groundTrack, type Planet } from '../objects/planet';
 import { StarSky } from '../objects/stars';
+import { SystemMap } from '../objects/systemmap';
 import { NOSE_Z, createShip, type Ship } from '../objects/ship';
 import { createCapsule, createParachutes, createRecoveryShip, createTender } from '../objects/vehicles';
 import { vec3 } from 'three/tsl';
@@ -18,6 +19,8 @@ import type { Shot } from './types';
 
 const R = 6_371_000;
 const SPLASH = 66;
+/** 太陽系の図から、近づく地球へ切り替える時刻 */
+const MAP = 7.5;
 /** 観測室の窓から地球を見る時刻 */
 const WINDOW = 13.5;
 /** 夜の海から、突入の光を見上げる時刻 */
@@ -53,10 +56,16 @@ export class ReturnScene extends SpaceScene {
   private cupola!: Cupola;
   private outside!: Planet;
   private indoors = false;
+  private map!: SystemMap;
+  private charted = false;
 
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
-    const [day, mask, insideSky, seaSky] = await Promise.all([assets.texture('earth_day'), assets.texture('earth_mask'), StarSky.load(assets), StarSky.load(assets), this.loadSky()]);
+    const [day, mask, mars, mapSky, insideSky, seaSky] = await Promise.all([
+      assets.texture('earth_day'), assets.texture('earth_mask'), assets.texture('mars_color'), StarSky.load(assets), StarSky.load(assets), StarSky.load(assets), this.loadSky(),
+    ]);
+    this.map = new SystemMap(mapSky, { earth: day, mars }, true);
+    await breathe();
     this.earth = createEarth(day, mask, quality.atmosphereSteps, quality.level !== 'low');
     // 突入の場面では、地平線の雷が船の光と紛らわしい
     this.earth.lightning.value = 0;
@@ -156,32 +165,43 @@ export class ReturnScene extends SpaceScene {
   }
 
   override get views(): THREE.Scene[] {
-    return [this.scene, this.inside, this.surface];
+    return [this.map.scene, this.scene, this.inside, this.surface];
   }
 
   override get active(): THREE.Scene {
-    return this.atSea ? this.surface : this.indoors ? this.inside : this.scene;
+    return this.charted ? this.map.scene : this.atSea ? this.surface : this.indoors ? this.inside : this.scene;
   }
 
-  private readonly camA = track([[0, -92, 40, -188], [22, -42, 24, -146]]);
+  private readonly camA = track([[MAP, -92, 40, -188], [WINDOW + 2, -62, 30, -164]]);
   private readonly camB = track([[22, 17, 20, 80], [34, 12, 33, 92]]);
   private readonly camC = track([[34, 13, 4, 3], [51, 10, 1.2, 8]]);
 
-  update(t: number): Shot {
+  update(t: number, day: number): Shot {
     const s = this.shot;
     s.up.set(0, 1, 0);
     s.pitch = [-1.2, 1.2];
     s.shake = 0;
     s.floor = undefined;
     s.control = 'orbit';
-    s.breadth = undefined;
+    s.breadth = s.narrow = undefined;
+    s.note = undefined;
+    s.dolly = 0;
+    this.charted = t < MAP;
+    if (this.charted) {
+      this.atSea = this.indoors = false;
+      s.cut = 7;
+      s.fade = Math.max(smooth(1.4 - t, 0, 1.4), smooth(t, MAP - 0.8, MAP));
+      this.readout = {};
+      this.map.update(t, day, s);
+      return s;
+    }
     this.indoors = t >= WINDOW && t < 22;
     if (this.indoors) {
       s.fade = Math.max(...[WINDOW, 22].map((c) => 1 - Math.min(1, Math.abs(t - c) / 0.8)));
       this.atSea = false;
       return this.window(t, s);
     }
-    s.fade = Math.max(smooth(1.4 - t, 0, 1.4), ...[WINDOW, 22, 34, STREAK, 51].map((c) => 1 - Math.min(1, Math.abs(t - c) / 0.8)));
+    s.fade = Math.max(...[MAP, WINDOW, 22, 34, STREAK, 51].map((c) => 1 - Math.min(1, Math.abs(t - c) / 0.8)));
     this.atSea = t >= 51;
     if (this.atSea) return this.home(t, s);
     if (t >= STREAK) {
@@ -200,7 +220,7 @@ export class ReturnScene extends SpaceScene {
     this.sun.intensity = 3.3;
     this.sun.color.setRGB(1, 0.95, 0.88);
     if (t < 22) {
-      const k = ramp(t, 0, WINDOW + 1);
+      const k = ramp(t, MAP - 0.5, WINDOW + 1);
       const d = Math.exp(lerp(Math.log(2.4e9), Math.log(5.5e7), 0.35 * k + 0.65 * ease(k)));
       mesh.position.copy(new THREE.Vector3(0.2, 0.03, 1).normalize().multiplyScalar(d));
       mesh.rotation.set(0.41, 3.4 + t * 0.02, 0);
@@ -443,6 +463,10 @@ export class ReturnScene extends SpaceScene {
   }
 
   override beforeRender(camera: THREE.PerspectiveCamera): void {
+    if (this.charted) {
+      this.map.beforeRender(camera);
+      return;
+    }
     if (this.indoors) {
       this.outside.update(camera);
       return;
