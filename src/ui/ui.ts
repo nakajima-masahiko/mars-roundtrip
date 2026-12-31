@@ -72,6 +72,10 @@ export class UI {
     });
     about.addEventListener('click', (e) => e.target === about && about.close());
 
+    $('now').addEventListener('click', () => this.openScenes());
+    const scenes = $<HTMLDialogElement>('scenes');
+    scenes.addEventListener('click', (e) => e.target === scenes && scenes.close());
+
     const touch = () => void (this.lastInput = performance.now());
     for (const e of ['pointermove', 'pointerdown', 'keydown']) addEventListener(e, touch, { passive: true });
     this.bindTap();
@@ -98,7 +102,7 @@ export class UI {
   }
 
   private key(e: KeyboardEvent): void {
-    if (e.ctrlKey || e.metaKey || e.altKey || !this.started || $<HTMLDialogElement>('about').open) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || !this.started || document.querySelector('dialog[open]')) return;
     const onSeek = document.activeElement === $('seek');
     const turn = 0.06;
     const actions: Record<string, () => void> = {
@@ -168,6 +172,35 @@ export class UI {
     this.app.playing = on;
     this.awake(on);
     this.refreshButtons();
+  }
+
+  /** 絵つきの場面一覧。絵は初めて開いたときに読み込む */
+  private openScenes(): void {
+    const list = $('scenelist'), dialog = $<HTMLDialogElement>('scenes');
+    if (!list.children.length) list.append(...CHAPTERS.map((c, i) => {
+      const li = document.createElement('li'), b = document.createElement('button'), img = document.createElement('img'), name = document.createElement('span'), at = document.createElement('small');
+      img.src = `./stills/${i + 1}.jpg`;
+      img.alt = '';
+      img.width = 960;
+      img.height = 540;
+      name.textContent = c.title;
+      at.textContent = formatClock(c.start);
+      b.type = 'button';
+      b.append(img, name, at);
+      b.addEventListener('click', () => {
+        this.app.seek(c.start + 0.01);
+        dialog.close();
+      });
+      li.append(b);
+      return li;
+    }));
+    const now = locate(this.app.time).index;
+    [...list.children].forEach((li, i) => {
+      if (i === now) li.firstElementChild!.setAttribute('aria-current', 'true');
+      else li.firstElementChild!.removeAttribute('aria-current');
+    });
+    dialog.showModal();
+    list.children[now]?.querySelector('button')?.focus();
   }
 
   private jump(dir: number): void {
@@ -266,7 +299,7 @@ export class UI {
       dd.textContent = v;
       return [dt, dd];
     }));
-    $('now').innerHTML = `${p.chapter.title}<span>${formatClock(app.time)} / ${formatClock(DURATION)}</span>`;
+    $('now').innerHTML = `<b>${p.chapter.title}</b><span>${formatClock(app.time)} / ${formatClock(DURATION)}</span>`;
     seek.setAttribute('aria-valuetext', `${p.chapter.title} ${formatClock(app.time)}`);
   }
 
