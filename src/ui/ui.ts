@@ -1,5 +1,6 @@
 import { Tilt } from '../core/tilt';
 import { STORIES } from './stories';
+import { Stroll } from './stroll';
 import './style.css';
 import type { App } from '../app';
 import { phrases } from './phrase';
@@ -39,6 +40,7 @@ export class UI {
   private hideAll = false;
   private segments: HTMLElement[] = [];
   private started = false;
+  private stroll: Stroll | null = null;
 
   constructor(private app: App, private sound: SoundControl, private awake: (on: boolean) => void) {
     $('prev').innerHTML = ICON.prev;
@@ -89,6 +91,8 @@ export class UI {
     about.addEventListener('click', (e) => e.target === about && about.close());
 
     $('now').addEventListener('click', () => this.openScenes());
+    $('walk').addEventListener('click', () => void this.goWalking());
+    $('walkend').addEventListener('click', () => void this.goWalking());
     const scenes = $<HTMLDialogElement>('scenes');
     scenes.addEventListener('click', (e) => e.target === scenes && scenes.close());
 
@@ -111,14 +115,14 @@ export class UI {
       wasQuiet = document.body.classList.contains('quiet');
     });
     el.addEventListener('pointerup', (e) => {
-      if (Math.hypot(e.clientX - x, e.clientY - y) > 8 || performance.now() - t > 350 || !this.started) return;
+      if (Math.hypot(e.clientX - x, e.clientY - y) > 8 || performance.now() - t > 350 || !this.started || this.app.walk) return;
       if (e.pointerType === 'mouse') this.toggle();
       else if (!wasQuiet && this.app.playing) this.lastInput = -1e9;
     });
   }
 
   private key(e: KeyboardEvent): void {
-    if (e.ctrlKey || e.metaKey || e.altKey || !this.started || document.querySelector('dialog[open]')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || !this.started || this.app.walk || document.querySelector('dialog[open]')) return;
     const onSeek = document.activeElement === $('seek');
     const turn = 0.06;
     const actions: Record<string, () => void> = {
@@ -233,6 +237,32 @@ export class UI {
     else this.toast('この端末では、傾きを使えませんでした');
     button.disabled = false;
     button.setAttribute('aria-pressed', String(tilt.on));
+  }
+
+  /** 旅を止めて、火星の基地を自分で歩く */
+  private async goWalking(): Promise<void> {
+    if (this.app.walk || document.body.classList.contains('readying')) return;
+    this.setPlaying(false);
+    $<HTMLDialogElement>('scenes').close();
+    this.stroll ??= new Stroll(this.app, () => this.endWalk(), () => void this.photo());
+    document.body.classList.add('readying');
+    try {
+      await this.stroll.start();
+      document.body.classList.remove('quiet');
+      $('tilt').hidden = !Tilt.available;
+      this.awake(true);
+      this.sound.wake();
+    } catch (e) {
+      console.error(e);
+      this.toast('基地を用意できませんでした');
+    } finally {
+      document.body.classList.remove('readying');
+    }
+  }
+
+  private endWalk(): void {
+    this.stroll?.stop();
+    this.awake(false);
   }
 
   private toast(text: string): void {

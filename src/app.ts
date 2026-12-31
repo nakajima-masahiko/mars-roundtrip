@@ -2,6 +2,8 @@ import type { Assets } from './core/assets';
 import type { Engine } from './core/engine';
 import { DURATION, locate, missionDay, type SceneId, type TourPoint } from './core/tour';
 import type { ViewControl } from './core/view';
+import type { Walk } from './core/walk';
+import type { StayScene } from './scenes/stay';
 import type { SceneContext, Shot, TourScene } from './scenes/types';
 
 type Factory = () => Promise<TourScene>;
@@ -13,7 +15,10 @@ export class App {
   speed = 1;
   /** 場面の読み込みを待っている間は true */
   waiting = false;
+  /** 火星の基地を自分で歩いているとき。旅の時刻は止まる */
+  walk: Walk | null = null;
   onFrame: (p: TourPoint, day: number, shot: Shot | null, scene: TourScene | null) => void = () => {};
+  onWalk: () => void = () => {};
   onError: (e: unknown) => void = () => {};
   private scenes = new Map<SceneId, { promise: Promise<TourScene>; ready?: TourScene }>();
   /** 再生中のフレーム時間の平均（ミリ秒） */
@@ -82,6 +87,12 @@ export class App {
     this.last = now;
     const dt = Math.min(0.1, ms / 1000);
     this.clock += dt;
+    if (this.walk) {
+      this.drawn = '';
+      if (!document.hidden && this.engine.adapt(ms)) this.resize();
+      this.walk.step(dt);
+      return this.draw(dt);
+    }
     // 止めている間は同じ絵なので、描き直さずに電池を節約する
     const key = `${this.time}|${this.view.stamp}|${innerWidth}x${innerHeight}|${this.waiting}`;
     this.still = this.playing || this.waiting || key !== this.drawn ? 0 : this.still + 1;
@@ -107,7 +118,25 @@ export class App {
     if (!this.scenes.has(next) && (p.local > 2 || !this.playing)) void this.prepare(next).catch(() => {});
   }
 
+  /** 歩く人の目から見た基地を描く */
+  private stroll(w: Walk, dt: number): void {
+    const scene = this.scenes.get('stay')?.ready as StayScene | undefined;
+    if (!scene) return;
+    const { camera } = this.engine;
+    w.lean = this.view.tilt.yaw;
+    const shot = scene.roam(w);
+    this.view.apply(shot, camera, dt, false, innerWidth / innerHeight);
+    scene.beforeRender(camera);
+    this.engine.render(scene.active, shot, this.clock);
+    this.onWalk();
+  }
+
   draw(dt: number): void {
+    if (this.walk) this.stroll(this.walk, dt);
+    else this.play(dt);
+  }
+
+  private play(dt: number): void {
     const p = locate(this.time);
     const day = missionDay(p);
     const entry = this.scenes.get(p.chapter.id);

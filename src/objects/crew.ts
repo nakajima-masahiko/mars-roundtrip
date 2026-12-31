@@ -292,7 +292,7 @@ export function createCrew(look: CrewLook): Crew {
     new Part(suit).add(suit, lathe([[0.001, -0.29], [0.042, -0.28], [0.048, -0.16], [0.058, -0.02], [0.044, 0.045], [0.001, 0.06]])).add(trim, lathe([[0.052, -0.14], [0.0535, -0.135], [0.055, -0.1], [0.054, -0.095]])),
     new Part(suit)
       .add(suit, lathe([[0.001, -0.225], [0.034, -0.22], [0.042, -0.1], [0.044, 0], [0.034, 0.035], [0.001, 0.045]]))
-      .raw(hand(skin, s))));
+      .raw(hand(look.helmet ? 0x2c3036 : skin, s))));
 
   const set = (i: number, hip: number, knee: number, shoulder: number, elbow: number, out = 0.09) => {
     legs[i]![0].rotation.set(hip, 0, 0);

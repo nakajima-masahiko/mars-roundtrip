@@ -27,6 +27,7 @@ export interface MarsSite {
   field: HeightField;
   air: MarsAir;
   base: Base;
+  rocks: THREE.Group;
   rover: Rover;
   crew: Astronaut[];
   /** 温室の中の、船内服の二人。1人目はトマトとかごを持つ */
@@ -200,7 +201,7 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
     sun: new THREE.Vector3(0, 1, 0), sunPower: 0, space: [0.5, 0.35, 0.23], planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.02, planetColor: [0.24, 0.13, 0.07],
   });
   return {
-    scene, field, air, base, rover, crew, core, gardeners, harvest, sky, evening, blast, storm, trail, devils, drone, padY,
+    scene, field, air, base, rocks, rover, crew, core, gardeners, harvest, sky, evening, blast, storm, trail, devils, drone, padY,
     lander: { ...lander, body, plumes, ladder },
     prepare(camera) {
       air.follow(camera);
