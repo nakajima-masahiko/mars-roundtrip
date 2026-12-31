@@ -391,7 +391,7 @@ export class UI {
     const brief = !this.waitFrom || performance.now() - this.waitFrom < 500;
     if (!brief) {
       // これから始まる場面の絵を、ぼかして敷いておく
-      const still = `url("./stills/${p.index + 1}.jpg")`;
+      const still = `url("${new URL(`stills/${p.index + 1}.jpg`, document.baseURI).href}")`;
       if (wait.dataset.still !== still) wait.style.setProperty('--still', (wait.dataset.still = still));
     }
     wait.hidden = brief;
