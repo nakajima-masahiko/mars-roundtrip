@@ -9,7 +9,7 @@ import { RING_RADIUS } from './ship';
 export const FLOOR = RING_RADIUS + 1.9;
 export const CEILING = RING_RADIUS - 0.75;
 const W = 3.0;
-const SPAN = 0.62;
+export const SPAN = 0.62;
 const BAYS = 14;
 /** 食卓のある区画と、運動器具のある区画。左の壁ぎわ */
 const TABLE_BAY = 7, RUN_BAY = 11;

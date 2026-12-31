@@ -51,8 +51,9 @@ export class UI {
     $('photo').innerHTML = `${ICON.photo}<span>写真に残す</span>`;
     $('photo').addEventListener('click', () => void this.photo());
     $('tilt').innerHTML = `${ICON.tilt}<span>傾けて見回す</span>`;
-    $('visit').innerHTML = `${ICON.visit}<span>基地を歩く</span>`;
-    $('visit').addEventListener('click', () => void this.goWalking());
+    $('visit').innerHTML = `${ICON.visit}<span></span>`;
+    $('visit').addEventListener('click', () => void this.goWalking(this.near));
+    $('walkship').addEventListener('click', () => void this.goWalking('cruise'));
     $('tilt').addEventListener('click', () => void this.tilt());
     this.segments = CHAPTERS.map((c) => {
       const i = document.createElement('i');
@@ -244,21 +245,22 @@ export class UI {
   }
 
   /** 旅を止めて、火星の基地を自分で歩く */
-  private async goWalking(): Promise<void> {
+  private async goWalking(site: Walk['site'] = 'stay'): Promise<void> {
     if (this.app.walk || document.body.classList.contains('readying')) return;
     this.setPlaying(false);
     $<HTMLDialogElement>('scenes').close();
     this.stroll ??= new Stroll(this.app, () => this.endWalk(), () => void this.photo());
+    $('readying').textContent = site === 'stay' ? '基地を準備しています' : '船内を準備しています';
     document.body.classList.add('readying');
     try {
-      await this.stroll.start();
+      await this.stroll.start(site);
       document.body.classList.remove('quiet');
       $('tilt').hidden = !Tilt.available;
       this.awake(true);
       this.sound.wake();
     } catch (e) {
       console.error(e);
-      this.toast('基地を用意できませんでした');
+      this.toast('歩く場所を用意できませんでした');
     } finally {
       document.body.classList.remove('readying');
     }
@@ -267,6 +269,9 @@ export class UI {
   strolling(w: Walk): void {
     this.stroll?.tell(w);
   }
+
+  /** いまの場面から歩ける所 */
+  private near: Walk['site'] = 'stay';
 
   private endWalk(): void {
     this.stroll?.stop();
@@ -358,7 +363,12 @@ export class UI {
     $('recenter').hidden = !app.view.moved;
     $('tilt').hidden = !Tilt.available || app.playing || app.waiting || ended;
     $('photo').hidden = app.playing || app.waiting || ended;
-    $('visit').hidden = p.chapter.id !== 'stay' || app.playing || app.waiting || ended;
+    if (p.chapter.id === 'stay' || p.chapter.id === 'cruise') {
+      this.near = p.chapter.id;
+      const name = this.near === 'stay' ? '基地を歩く' : '船内を歩く', label = $('visit').querySelector('span')!;
+      if (label.textContent !== name) label.textContent = name;
+    }
+    $('visit').hidden = p.chapter.id !== this.near || app.playing || app.waiting || ended;
 
     // 場面の始まりに、題と日付を出す
     const show = !app.waiting && !ended && !this.hideAll && p.local > 0.7 && p.local < 4.6 ? p.index : -1;

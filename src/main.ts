@@ -18,8 +18,8 @@ const lazy = (get: () => Promise<SceneClass>) => (ctx: SceneContext) => async ()
   return s;
 };
 
-/** 基地を歩くときの音に使う、滞在の場面の時刻と長さ */
-const CALM = [285, 44] as const;
+/** 歩くあいだの音に使う、もとの場面の時刻と長さ */
+const CALM = { stay: [285, 44], cruise: [131, 13] } as const;
 /** 開始前の画面の背景に使う時刻 */
 const INTRO_TIME = 50;
 
@@ -90,10 +90,11 @@ async function boot(): Promise<void> {
     sound.update(app.time, app.playing && !app.waiting);
     if (ui.running && Math.abs(app.time - kept) > 5) keep();
   };
-  // 基地を歩くあいだは、滞在の場面の音をくり返す
+  // 歩くあいだは、その場面の音をくり返す
   app.onWalk = (w) => {
     w.onStep = (force) => sound.foot(force);
-    sound.update(CALM[0] + (w.clock % CALM[1]), true);
+    const [from, span] = CALM[w.site];
+    sound.update(from + (w.clock % span), true);
     sound.motor(w.seat ? Math.abs(w[w.craft].speed) / (w.craft === 'drone' ? 17 : 9) : null, w.craft === 'drone' ? 128 : 52);
     ui.strolling(w);
   };
