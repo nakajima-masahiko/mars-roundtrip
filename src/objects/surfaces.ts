@@ -183,7 +183,10 @@ export function label(text: string, opts: { color?: string; w?: number; h?: numb
   g.font = font;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(text, w / 2, h / 2);
+  // 長い文字は、画像からはみ出さない大きさに縮める
+  const fit = Math.min(1, (w * 0.96) / g.measureText(text).width);
+  g.setTransform(fit, 0, 0, fit, w / 2, h / 2);
+  g.fillText(text, 0, 0);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;

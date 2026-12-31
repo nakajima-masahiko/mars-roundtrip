@@ -20,6 +20,8 @@ const R = 6_371_000;
 const SPLASH = 66;
 /** 観測室の窓から地球を見る時刻 */
 const WINDOW = 13.5;
+/** 夜の海から、突入の光を見上げる時刻 */
+const STREAK = 44.5;
 
 const GALAXY = galaxyTilt(new THREE.Vector3(0.6, -0.1, 1), new THREE.Vector3(-0.7, 1, 0));
 
@@ -45,6 +47,7 @@ export class ReturnScene extends SpaceScene {
   private gulls!: Gulls;
   private readonly seaSun = new THREE.DirectionalLight(0xffc890, 3.2);
   private atSea = false;
+  private seaSky!: StarSky;
 
   private readonly inside = new THREE.Scene();
   private cupola!: Cupola;
@@ -53,7 +56,7 @@ export class ReturnScene extends SpaceScene {
 
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
-    const [day, mask, insideSky] = await Promise.all([assets.texture('earth_day'), assets.texture('earth_mask'), StarSky.load(assets), this.loadSky()]);
+    const [day, mask, insideSky, seaSky] = await Promise.all([assets.texture('earth_day'), assets.texture('earth_mask'), StarSky.load(assets), StarSky.load(assets), this.loadSky()]);
     this.earth = createEarth(day, mask, quality.atmosphereSteps, quality.level !== 'low');
     // 突入の場面では、地平線の雷が船の光と紛らわしい
     this.earth.lightning.value = 0;
@@ -137,6 +140,10 @@ export class ReturnScene extends SpaceScene {
         };
       },
     });
+    this.seaSky = seaSky;
+    seaSky.setOrientation(STAR_TILT);
+    seaSky.brightness.value = 0.55;
+    this.surface.add(seaSky.group);
     const s = this.seaSun;
     s.castShadow = true;
     s.shadow.mapSize.setScalar(1024);
@@ -174,9 +181,13 @@ export class ReturnScene extends SpaceScene {
       this.atSea = false;
       return this.window(t, s);
     }
-    s.fade = Math.max(smooth(1.4 - t, 0, 1.4), ...[WINDOW, 22, 34, 51].map((c) => 1 - Math.min(1, Math.abs(t - c) / 0.8)));
+    s.fade = Math.max(smooth(1.4 - t, 0, 1.4), ...[WINDOW, 22, 34, STREAK, 51].map((c) => 1 - Math.min(1, Math.abs(t - c) / 0.8)));
     this.atSea = t >= 51;
     if (this.atSea) return this.home(t, s);
+    if (t >= STREAK) {
+      this.atSea = true;
+      return this.streak(t, s);
+    }
 
     const mesh = this.earth.mesh;
     this.earth.time.value = t;
@@ -260,8 +271,56 @@ export class ReturnScene extends SpaceScene {
     return s;
   }
 
+  /** 夜明け前の海。迎えの船の上を、帰ってくる光が横切る */
+  private streak(t: number, s: Shot): Shot {
+    const sea = this.sea, u = ramp(t, STREAK, 51);
+    sea.time.value = t;
+    sea.night.value = 1;
+    sea.day.value = 0;
+    sea.sunDir.value.set(-0.42, 0.03, 0.9).normalize();
+    sea.foam.value = sea.wake.value = 0;
+    this.seaSky.group.visible = true;
+    for (const o of [this.seaCapsule, this.chutes.group, this.splash.mesh, this.gulls.group]) o.visible = false;
+    // 左の高い空から、右の水平線へ
+    const az = lerp(0.62, -0.5, u), el = lerp(0.62, 0.2, u);
+    const dir = (a: number, e: number) => new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e));
+    const head = dir(az, el);
+    const back = dir(az + 0.08, el + 0.028).sub(head);
+    back.addScaledVector(head, -back.dot(head)).normalize();
+    sea.meteor.value.set(head.x, head.y, head.z, smooth(u, 0.03, 0.16) * (1 - 0.6 * smooth(u, 0.8, 1)) * (1 + 0.08 * Math.sin(t * 31)));
+    sea.tail.value.set(back.x, back.y, back.z, lerp(0.2, 0.75, smooth(u, 0.05, 0.6)));
+    const boat = this.tender.group;
+    boat.visible = true;
+    boat.position.set(3.4, waveHeight(3.4, 9, t) - 0.14, 9);
+    boat.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), waveNormal(3.4, 9, t).lerp(new THREE.Vector3(0, 1, 0), 0.35).normalize()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -0.5, 0)));
+    this.tender.crew[1]!.wave(t, smooth(u, 0.45, 0.6));
+    this.recovery.visible = true;
+    this.recovery.position.set(-62, 0.5 * Math.sin(t * 0.7), 150);
+    this.recovery.rotation.set(0.012 * Math.sin(t * 0.62), -1.15, 0.02 * Math.sin(t * 0.5));
+    this.seaSun.target.position.set(0, 0, 9);
+    this.seaSun.position.copy(head).multiplyScalar(90).add(this.seaSun.target.position);
+    this.seaSun.target.updateMatrixWorld();
+    this.seaSun.intensity = 0.35 * sea.meteor.value.w;
+    this.seaSun.color.setRGB(1, 0.72, 0.5);
+    this.surface.environmentIntensity = 0.07;
+    s.cut = 6;
+    s.near = 0.3;
+    s.far = 60_000;
+    s.position.set(0, waveHeight(0, 0, t) * 0.5 + 2.6, 0);
+    s.target.set(lerp(1.2, -0.6, ease(u)), s.position.y + lerp(3.7, 3.1, ease(u)), 14);
+    s.floor = (x, z) => waveHeight(x, z, t) + 0.6;
+    s.fov = 58;
+    s.exposure = 1.2;
+    s.bloom = 0.4;
+    this.readout = { altitudeOf: '地球', altitudeKm: lerp(122, 48, ease(ramp(t, 34, 51))), speedKmS: lerp(11.6, 2.2, ease(ramp(t, 37, 51))) };
+    return s;
+  }
+
   private home(t: number, s: Shot): Shot {
     const sea = this.sea;
+    sea.night.value = sea.meteor.value.w = 0;
+    this.seaSky.group.visible = false;
+    this.seaCapsule.visible = true;
     sea.time.value = t;
     const el = lerp(0.085, 0.135, ramp(t, 51, 90));
     const dir = new THREE.Vector3(-0.42, Math.tan(el), 0.9).normalize();

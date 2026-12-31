@@ -41,7 +41,8 @@ function buildRing(): THREE.Group {
     // 窓の列（両側面と内側）
     for (const side of [1, -1]) {
       for (let w = 0; w < 7; w++) {
-        if (r() < 0.16) continue;
+        // 船名を書く区画には、窓を開けない
+        if (r() < 0.16 || (i === 2 && side > 0 && w > 0 && w < 6)) continue;
         const wa = a + gap + 0.07 + w * ((step - 2 * gap - 0.14) / 6.2);
         k.at({ rot: [0, 0, wa] }, () => {
           k.box('dark', 0.95, 0.75, 0.1, { at: [RING_RADIUS + 0.5, 0, side * 3.5] });
@@ -83,7 +84,9 @@ function buildRing(): THREE.Group {
   k.add('metal', latheGeo([[5.85, -0.5], [6.05, -0.4], [6.05, 0.4], [5.85, 0.5]], 40));
   const g = k.build();
   const name = decal('かなた', 10, 2.5);
-  name.position.set(0, RING_RADIUS + 0.2, 3.53);
+  const at = Math.PI / 2 - step / 2;
+  name.position.set(Math.cos(at) * (RING_RADIUS + 0.35), Math.sin(at) * (RING_RADIUS + 0.35), 3.53);
+  name.rotation.z = at - Math.PI / 2;
   g.add(name);
   return g;
 }
@@ -217,8 +220,8 @@ function buildCore(): THREE.Group {
   const g = k.build();
   // 船体の側面に、機首へ向かって読む船名
   for (const s of [1, -1]) {
-    const d = decal('かなた MTV-01', 7.2, 1.8);
-    d.position.set(s * 4.28, 0, 37.4);
+    const d = decal('かなた MTV-01', 5, 1.25);
+    d.position.set(s * 4.28, 0, 37.85);
     d.rotation.set(0, (s * Math.PI) / 2, 0);
     g.add(d);
   }

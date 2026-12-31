@@ -17,7 +17,8 @@ const span = (t: number, a: number, b: number, fadeIn = 1, fadeOut = 1) => smoot
 
 export function levels(t: number): Levels {
   const entryMars = span(t, 241, 257, 5, 2);
-  const entryEarth = span(t, 484, 502, 5, 2);
+  // 夜の海から見上げるあいだは、光だけが音もなく渡っていく
+  const entryEarth = span(t, 484, 494.6, 5, 0.7);
   // 部屋の中では、嵐は壁ごしに遠く聞こえる
   const storm = span(t, 363, 380.5, 4, 1.5) * (1 - 0.72 * span(t, 371.2, 380.6, 0.6, 0.6));
   const engine = Math.max(
@@ -30,7 +31,7 @@ export function levels(t: number): Levels {
   return {
     rumble: Math.max(engine, entryMars, entryEarth, 0.45 * storm),
     wind: Math.max(0.6 * entryMars, 0.7 * entryEarth, 0.9 * storm, 0.13 * mars, 0.35 * span(t, 501, 516.5, 0.5, 0.5)),
-    sea: span(t, 504, 541, 9, 0.5),
+    sea: Math.max(0.6 * span(t, 494.2, 501.3, 1, 0.8), span(t, 504, 541, 9, 0.5)),
     hum: Math.max(0.8 * span(t, 129.5, 145.5, 1, 1), 0.3 * span(t, 0, 130, 4, 3), 0.3 * span(t, 145, 242, 2, 3), 0.25 * span(t, 422, 485, 2, 3),
       // 無人ヘリコプター、温室の送風、氷を掘る機械
       0.16 * span(t, 300, 311, 1, 2), 0.22 * span(t, 312, 328, 1, 0.6), 0.5 * span(t, 328, 346, 1.2, 0.8),
@@ -62,6 +63,7 @@ const SECTIONS: { from: number; every: number; chords: number[][]; notes: number
   { from: 400, every: 8, chords: [[31, 43, 50, 55, 59], [28, 40, 47, 55, 59], [36, 43, 48, 55, 64], [38, 45, 50, 54, 62]], notes: [74, 79, 83, 86] },
   { from: 450, every: 9, chords: [[31, 43, 50, 57, 59], [36, 43, 52, 55, 62], [28, 40, 47, 55, 62], [38, 45, 50, 57, 62]], notes: [74, 79, 83, 81] },
   { from: 484, every: 8, chords: [[28, 40, 47, 52, 55], [26, 38, 45, 50, 57]], notes: [71] },
+  { from: 494.5, every: 6.5, chords: [[33, 45, 52, 59, 64]], notes: [76, 83, 88] },
   { from: 501, every: 9, chords: [[31, 43, 50, 59, 62], [36, 43, 52, 59, 64], [38, 45, 54, 57, 64], [31, 43, 50, 55, 59]], notes: [79, 83, 86, 91, 88, 81] },
 ];
 
