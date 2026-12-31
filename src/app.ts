@@ -19,6 +19,9 @@ export class App {
   private last = 0;
   private clock = 0;
   private manual = false;
+  private drawn = '';
+  private still = 0;
+  private lastShot: Shot | null = null;
 
   constructor(
     readonly engine: Engine,
@@ -77,10 +80,28 @@ export class App {
     this.last = now;
     const dt = Math.min(0.1, ms / 1000);
     this.clock += dt;
+    // 止めている間は同じ絵なので、描き直さずに電池を節約する
+    const key = `${this.time}|${this.view.stamp}|${innerWidth}x${innerHeight}|${this.waiting}`;
+    this.still = this.playing || this.waiting || key !== this.drawn ? 0 : this.still + 1;
+    this.drawn = key;
+    if (this.still > 6) return this.idleFrame();
     if (!document.hidden && this.engine.adapt(ms)) this.resize();
     if (this.playing && !this.waiting) this.seek(this.time + dt * this.speed);
     if (this.time >= DURATION) this.playing = false;
     this.draw(dt);
+  }
+
+  /** 絵は変えずに、操作部の表示だけを更新する */
+  private idleFrame(): void {
+    const p = locate(this.time);
+    const id = p.chapter.id;
+    this.onFrame(p, missionDay(p), this.lastShot, this.scenes.get(id)?.ready ?? null);
+    if (this.scenes.get(id)?.ready) this.prepareNext(p);
+  }
+
+  private prepareNext(p: TourPoint): void {
+    const next = locate(p.chapter.start + p.chapter.duration + 0.01).chapter.id;
+    if (!this.scenes.has(next) && (p.local > 2 || !this.playing)) void this.prepare(next).catch(() => {});
   }
 
   draw(dt: number): void {
@@ -104,9 +125,9 @@ export class App {
       this.engine.render(scene.active, shot, this.clock);
       // 次の場面を先に用意する
       if (this.manual) return this.onFrame(p, day, shot, scene);
-      const next = locate(p.chapter.start + p.chapter.duration + 0.01).chapter.id;
-      if (!this.scenes.has(next) && (p.local > 2 || !this.playing)) void this.prepare(next).catch(() => {});
+      this.prepareNext(p);
     }
+    this.lastShot = shot;
     this.onFrame(p, day, shot, scene);
   }
 

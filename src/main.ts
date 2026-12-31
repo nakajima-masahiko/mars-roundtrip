@@ -2,6 +2,7 @@ import { App } from './app';
 import { Assets } from './core/assets';
 import { Engine } from './core/engine';
 import { pickQuality } from './core/quality';
+import { Sound } from './core/sound';
 import type { SceneId } from './core/tour';
 import { ViewControl } from './core/view';
 import type { SceneContext, TourScene } from './scenes/types';
@@ -62,14 +63,30 @@ async function boot(): Promise<void> {
   const assets = new Assets(quality);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const app = new App(engine, assets, new ViewControl(canvas), { renderer: engine.renderer, assets, quality, reducedMotion }, FACTORIES);
-  const ui = new UI(app, { enabled: false, toggle() {} }, () => {});
+  const sound = new Sound();
+  // 再生中は、端末の画面が暗くならないようにする
+  let lock: { released: boolean; release(): Promise<void> } | null = null;
+  const awake = (on: boolean) => {
+    const api = (navigator as { wakeLock?: { request(t: 'screen'): Promise<NonNullable<typeof lock>> } }).wakeLock;
+    if (!on) {
+      void lock?.release().catch(() => {});
+      lock = null;
+    } else if (api && (!lock || lock.released)) api.request('screen').then((l) => {
+      if (app.playing) lock = l;
+      else void l.release();
+    }, () => {});
+  };
+  const ui = new UI(app, sound, awake);
   let attempts = 0;
   app.onError = (e) => {
     console.error(e);
     if (++attempts >= 4) ui.fail('データを読み込めませんでした。通信の状態を確かめて、もう一度お試しください。');
   };
   assets.onProgress = (d, t) => ui.progress(d, t);
-  app.onFrame = (p, day, s, scene) => ui.update(p, day, s, scene);
+  app.onFrame = (p, day, s, scene) => {
+    ui.update(p, day, s, scene);
+    sound.update(app.time, app.playing && !app.waiting);
+  };
   ui.onQuality((level) => {
     memory.set('quality', level);
     memory.set('resume', String(app.time));
@@ -86,7 +103,7 @@ async function boot(): Promise<void> {
       ui.fail('描画が止まりました。もう一度試すか、画質を下げてください。');
     }
   };
-  Object.assign(window, { __app: app });
+  Object.assign(window, { __app: app, __sound: sound });
 
   const resume = Number(memory.get('resume') ?? q.get('t') ?? NaN);
   memory.set('resume', null);

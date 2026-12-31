@@ -1,0 +1,67 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const BASE = '?renderer=webgl&quality=low';
+
+/** 画面に出たエラーを集める */
+function watch(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  return errors;
+}
+
+/** 各場面の代表的な時刻。暗転していないところを選ぶ */
+const SCENES: [string, number[]][] = [
+  ['地球周回軌道', [40]],
+  ['地球出発', [75]],
+  ['往路の航行', [120, 140, 162]],
+  ['火星到着', [180, 200, 222]],
+  ['降下と着陸', [238, 250, 264, 288]],
+  ['火星滞在', [300, 320, 384]],
+  ['火星出発', [408, 432]],
+  ['復路と帰還', [466, 476, 492, 530]],
+];
+
+for (const [name, times] of SCENES) {
+  test(`${name}を描ける`, async ({ page }) => {
+    const errors = watch(page);
+    await page.goto(`${BASE}&shot=1`);
+    await page.waitForFunction(() => '__app' in window);
+    for (const t of times) {
+      const spread = await page.evaluate(async (time) => {
+        const app = (window as any).__app;
+        await app.renderAt(time);
+        const img = new Image();
+        img.src = await app.capture();
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = 32;
+        c.height = 18;
+        const g = c.getContext('2d')!;
+        g.drawImage(img, 0, 0, 32, 18);
+        const d = g.getImageData(0, 0, 32, 18).data;
+        const l: number[] = [];
+        for (let i = 0; i < d.length; i += 4) l.push((d[i]! + d[i + 1]! + d[i + 2]!) / 3);
+        return Math.max(...l) - Math.min(...l);
+      }, t);
+      // 真っ黒や一色の画面は失敗とみなす
+      expect(spread, `${t}秒`).toBeGreaterThan(20);
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+test('出発、一時停止、場面の移動、音の切り替えができる', async ({ page }) => {
+  const errors = watch(page);
+  await page.goto(BASE);
+  await page.locator('#start:enabled').click({ timeout: 60_000 });
+  await expect(page.locator('#intro')).toHaveClass(/gone/);
+  await page.waitForFunction(() => (window as any).__app.time > 0.5);
+  await page.keyboard.press(' ');
+  await expect(page.locator('#play')).toHaveAttribute('aria-label', '再生');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(page.locator('#now')).toContainText('地球出発');
+  await page.keyboard.press('m');
+  await expect(page.locator('#sound')).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});

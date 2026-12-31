@@ -42,7 +42,8 @@
   <div>
     <h1>近未来<br>火星往復旅行</h1>
     <p>2035年6月に地球を発ち、2038年2月に帰ってくる。<br>953日の旅を、9分で。</p>
-    <button id="start" type="button" disabled><span id="startlabel">読み込み中</span></button>
+    <div id="go"><button id="start" type="button" disabled><span id="startlabel">読み込み中</span></button>
+    <button id="startsound" type="button" hidden>音を出して出発する</button></div>
     <p id="hint">途中でいつでも止めて、視点を動かせます</p>
   </div>
 </div>
@@ -80,6 +81,7 @@
     <li>星の位置: d3-celestial（BSD License, Olaf Frohn）</li>
     <li>惑星の軌道要素: NASA JPL</li>
     <li>描画: Three.js（MIT License）</li>
+    <li>音と音楽: この作品のために合成したもの。録音は使っていません</li>
   </ul>
   <p id="tech"></p>
 </dialog>
