@@ -37,6 +37,9 @@ export class EarthSea {
   /** 泡の濃さと半径（m） */
   readonly foam: N = uniform(0);
   readonly foamRadius: N = uniform(1);
+  /** 小舟の位置 (x, z) と進む向き (x, z)、航跡の濃さ */
+  readonly boat: N = uniform(new THREE.Vector4(0, 0, 0, 1));
+  readonly wake: N = uniform(0);
   private readonly dome: THREE.Mesh;
   private readonly sea: THREE.Mesh;
 
@@ -155,6 +158,13 @@ export class EarthSea {
       const fn: N = mx_noise_float(vec3(flat.mul(0.9), 5)).add(mx_noise_float(vec3(flat.mul(3.1), 8)).mul(0.6));
       const ring: N = smoothstep(this.foamRadius, this.foamRadius.mul(0.55), fr.add(fn.mul(1.6))).mul(smoothstep(-0.35, 0.5, fn));
       c.assign(mix(c, mix(vec3(0.5, 0.44, 0.45), vec3(0.8, 0.8, 0.82), this.day), ring.mul(this.foam).clamp(0, 0.9)));
+      // 小舟の航跡。船の後ろへ広がりながら薄れる
+      const rel: N = flat.sub(this.boat.xy);
+      const back: N = rel.dot(this.boat.zw).negate().toVar();
+      const across: N = rel.x.mul(this.boat.w).sub(rel.y.mul(this.boat.z)).abs();
+      const half: N = back.max(0).mul(0.13).add(0.9);
+      const trail: N = smoothstep(half.mul(1.35), half.mul(0.55), across.add(fn.mul(0.5))).mul(smoothstep(-3.4, -1.5, back)).mul(back.max(0).div(-26).exp()).mul(smoothstep(-0.5, 0.35, fn));
+      c.assign(mix(c, mix(vec3(0.5, 0.44, 0.45), vec3(0.8, 0.8, 0.82), this.day), trail.mul(this.wake).clamp(0, 0.85)));
       // 水平線を空になじませる
       const rim: N = vec3(vd.x, 0.004, vd.z).normalize();
       const haze: N = smoothstep(4000, 26000, dist).mul(0.85);
