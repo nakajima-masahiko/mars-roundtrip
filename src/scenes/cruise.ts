@@ -1,14 +1,16 @@
 import * as THREE from 'three/webgpu';
+import type { Ground, Walk } from '../core/walk';
 import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
 import { environment } from '../objects/env';
 import { createFullShip, type FullShip } from '../objects/fleet';
 import { createAstronaut, type Astronaut } from '../objects/base';
 import { Berth, PORTHOLE } from '../objects/berth';
 import { createCrew, type Crew } from '../objects/crew';
-import { createHabitat, FLOOR, SEATS, TREADMILL } from '../objects/habitat';
+import { createHabitat, FLOOR, SEATS, SPAN, TREADMILL } from '../objects/habitat';
 import { Tag } from '../objects/label';
 import { RING_SPEED } from '../objects/ship';
 import { StarSky } from '../objects/stars';
+import { Footing } from '../objects/footing';
 import { SystemMap } from '../objects/systemmap';
 import { SpaceScene, galaxyTilt } from './space';
 import type { SceneContext, Shot } from './types';
@@ -50,6 +52,10 @@ export class CruiseScene extends SpaceScene {
   private readonly tether = new THREE.Group();
   private readonly aside = new THREE.Vector3();
   private phase = 0;
+  private hab!: THREE.Group;
+  private footing: Promise<Ground> | undefined;
+  /** 自分で歩くときだけ見せる、通路の両側の続き */
+  private readonly beyond: THREE.Object3D[] = [];
 
   constructor(ctx: SceneContext) {
     super(ctx);
@@ -98,6 +104,7 @@ export class CruiseScene extends SpaceScene {
     this.inside.add(this.runner.group);
     await breathe();
     const hab = await createHabitat();
+    this.hab = hab.group;
     this.inside.add(insideSky.group, hab.group, this.walker.group, this.grower.group, this.writer.group);
     await breathe();
     this.inside.environment = environment(renderer, { sun: new THREE.Vector3(-1, 0, 0), sunPower: 0, space: [0.34, 0.33, 0.31], planet: new THREE.Vector3(-1, 0, 0), planetEdge: 0.1, planetColor: [0.9, 0.86, 0.78] });
@@ -161,12 +168,75 @@ export class CruiseScene extends SpaceScene {
     return s;
   }
 
+  /** 居住区の暮らし。v は通路を歩く人の位置、turn はその向き */
+  private life(u: number, v: number, turn: number): void {
+    this.phase = 1;
+    this.insideSky.setOrientation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -u * RING_SPEED).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.4, 0.9, 0))));
+    stand(this.walker.group, v, -0.42, turn);
+    this.walker.walk(((v * FLOOR) / 1.35) * Math.PI * 2 * Math.cos(turn), 1);
+    stand(this.grower.group, 0.125, -1.72, -Math.PI / 2);
+    this.grower.tend(u);
+    stand(this.writer.group, 0.226, 1.62, Math.PI / 2);
+    this.writer.sit(u);
+    this.diners.forEach((c, i) => {
+      const seat = SEATS[i]!;
+      stand(c.group, seat.a, seat.z, seat.turn);
+      c.dine(u + i * 5.7, smooth(Math.sin(u * 0.62 + i * 2.6), 0.45, 0.9));
+    });
+    stand(this.runner.group, TREADMILL.a, TREADMILL.z, 0);
+    this.runner.group.position.multiply(new THREE.Vector3(1 - TREADMILL.up / FLOOR, 1 - TREADMILL.up / FLOOR, 1));
+    this.runner.run(u * 8.4);
+  }
+
+  /** 自分で歩くときの足場。弧を描く床を、x が通路に沿う平らな地図に直して調べる */
+  ground(): Promise<Ground> {
+    this.footing ??= this.survey();
+    this.footing.catch(() => (this.footing = undefined));
+    return this.footing;
+  }
+
+  private async survey(): Promise<Ground> {
+    const L = 0.5 * FLOOR, map = new Footing({ x0: -L, z0: -3, x1: L, z1: 3 }, 0.1, 0.2);
+    await map.trace(this.hab, () => 0, (p) => p.set(Math.atan2(p.y, p.x) * FLOOR, FLOOR - Math.hypot(p.x, p.y), p.z));
+    if (!this.beyond.length) for (const s of [-1, 1]) {
+      const next = this.hab.clone();
+      next.rotation.z = s * 2 * SPAN;
+      this.beyond.push(next);
+      this.inside.add(next);
+    }
+    const crew = [[0.125, -1.72], [0.226, 1.62], ...SEATS.map((q) => [q.a, q.z]), [TREADMILL.a, TREADMILL.z]] as [number, number][];
+    return { height: () => 0, solid: (x, z, r) => map.solid(x, z, r) || crew.some(([a, b]) => Math.hypot(a * FLOOR - x, b - z) < 0.5) };
+  }
+
+  /** 歩く人の目から見た居住区 */
+  roam(w: Walk): Shot {
+    const s = this.update(37, 300), c = w.clock;
+    // 通路の乗員は、端まで行くと引き返す
+    const lap = (c * 0.026) % 1.6, out = lap < 0.8;
+    this.life(c, out ? lap - 0.4 : 1.2 - lap, out ? 0 : Math.PI);
+    for (const o of this.beyond) o.visible = true;
+    const a = w.x / FLOOR, r = FLOOR - w.eye, up = Math.sin(w.pitch), flat = Math.cos(w.pitch);
+    const x = -Math.sin(w.yaw) * flat, z = -Math.cos(w.yaw) * flat;
+    s.cut = 92;
+    s.position.set(Math.cos(a) * r, Math.sin(a) * r, w.z);
+    s.up.set(-Math.cos(a), -Math.sin(a), 0);
+    s.target.set(-Math.sin(a) * x - Math.cos(a) * up, Math.cos(a) * x - Math.sin(a) * up, z).add(s.position);
+    s.narrow = undefined;
+    s.breadth = 0.3;
+    s.fov = 58;
+    s.pitch = [-1.3, 1.4];
+    s.fade = w.dim * w.dim * (3 - 2 * w.dim);
+    w.sight = null;
+    return s;
+  }
+
   private readonly camOut = track([[57, 62, 34, 152], [70, -46, 58, 176]]);
 
   update(t: number, day: number): Shot {
     const s = this.shot;
     s.fade = Math.max(smooth(1.4 - t, 0, 1.4), 1 - Math.min(1, Math.abs(t - EVA) / 0.7), smooth(t, 29.2, 30) * (1 - smooth(t, 30, 31)), smooth(t, 44.2, 45) * (1 - smooth(t, 45, 46.2)), 1 - Math.min(1, Math.abs(t - 57) / 0.7), smooth(t, 69, 70));
     s.note = undefined;
+    for (const o of this.beyond) o.visible = false;
     s.dolly = 0;
     s.breadth = s.narrow = undefined;
     s.up.set(0, 1, 0);
@@ -179,24 +249,8 @@ export class CruiseScene extends SpaceScene {
       return s;
     }
     if (t >= 30 && t < 45) {
-      this.phase = 1;
       const u = t - 30;
-      this.insideSky.setOrientation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -u * RING_SPEED).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.4, 0.9, 0))));
-      const v = u * 0.026 - 0.12;
-      stand(this.walker.group, v, -0.42, 0);
-      this.walker.walk(((v * FLOOR) / 1.35) * Math.PI * 2, 1);
-      stand(this.grower.group, 0.125, -1.72, -Math.PI / 2);
-      this.grower.tend(u);
-      stand(this.writer.group, 0.226, 1.62, Math.PI / 2);
-      this.writer.sit(u);
-      this.diners.forEach((c, i) => {
-        const seat = SEATS[i]!;
-        stand(c.group, seat.a, seat.z, seat.turn);
-        c.dine(u + i * 5.7, smooth(Math.sin(u * 0.62 + i * 2.6), 0.45, 0.9));
-      });
-      stand(this.runner.group, TREADMILL.a, TREADMILL.z, 0);
-      this.runner.group.position.multiply(new THREE.Vector3(1 - TREADMILL.up / FLOOR, 1 - TREADMILL.up / FLOOR, 1));
-      this.runner.run(u * 8.4);
+      this.life(u, u * 0.026 - 0.12, 0);
       // 床に立って、弧を描く通路を歩く
       const a = -0.3 + u * 0.021;
       const eye = FLOOR - 1.62;

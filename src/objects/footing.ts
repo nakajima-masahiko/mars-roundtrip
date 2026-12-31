@@ -55,8 +55,8 @@ export class Footing {
     });
   }
 
-  /** 膝から頭までの高さにある面を写し取る */
-  async trace(root: THREE.Object3D, ground: (x: number, z: number) => number): Promise<void> {
+  /** 膝から頭までの高さにある面を写し取る。warp は、曲がった床を平らな地図に直す */
+  async trace(root: THREE.Object3D, ground: (x: number, z: number) => number, warp?: (p: THREE.Vector3) => void): Promise<void> {
     root.updateMatrixWorld(true);
     const meshes: THREE.Mesh[] = [];
     root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
@@ -74,7 +74,10 @@ export class Footing {
         } else m.copy(mesh.matrixWorld);
         for (let i = 0; i + 2 < count; i += 3) {
           if ((i & 1023) === 0) await breathe();
-          for (let v = 0; v < 3; v++) p[v]!.fromBufferAttribute(pos as THREE.BufferAttribute, idx ? idx.getX(i + v) : i + v).applyMatrix4(m);
+          for (let v = 0; v < 3; v++) {
+            p[v]!.fromBufferAttribute(pos as THREE.BufferAttribute, idx ? idx.getX(i + v) : i + v).applyMatrix4(m);
+            warp?.(p[v]!);
+          }
           this.face(p[0], p[1], p[2], ground);
         }
       }

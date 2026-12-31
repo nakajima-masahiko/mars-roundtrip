@@ -1,5 +1,6 @@
 import type { App } from '../app';
 import { Walk, type Ground, type Hour } from '../core/walk';
+import type { CruiseScene } from '../scenes/cruise';
 import type { StayScene } from '../scenes/stay';
 import { phrases } from './phrase';
 
@@ -41,6 +42,21 @@ const ROOM: typeof NOTES = [
   [-2.4, 1.3, 1.3, '本と道具の棚。帰るときは、次の6人のために残していきます。'],
   [0, 0, 2.2, '将棋を指す二人。帰りの日まで、勝ち負けを壁に書き続けています。'],
 ];
+/** 船の居住区。x は通路に沿った道のり、z は通路の横の位置 */
+const DECK: readonly Spot[] = [
+  { name: '通路', at: [-7, 0.1], look: [5, 0], indoors: true },
+  { name: '食卓', at: [0.2, -0.5], look: [1.9, -2.1], indoors: true },
+  { name: '菜園', at: [6.2, -0.4], look: [5, -2], indoors: true },
+  { name: '机', at: [7.9, 0.2], look: [9.2, 1.9], indoors: true },
+  { name: '運動の場所', at: [14, -0.5], look: [16, -2.3], indoors: true },
+];
+const ABOARD: typeof NOTES = [
+  [1.77, -1.85, 2.4, '食卓。毎日決まった時刻に、手の空いた人が集まって食べます。'],
+  [5, -1.72, 1.8, '壁の菜園。葉物は食卓にのぼり、部屋の空気もきれいにします。'],
+  [9, 1.62, 1.8, '書き物の机。地球への便りは、着くまでに何分もかかります。'],
+  [15.9, -2.28, 3, '走る場所。体の力が落ちないように、毎日2時間ほど体を動かします。'],
+  [-7, 0, 5.5, '回る居住区。輪が回る勢いで、火星と同じ0.38倍の重さがかかります。床は、輪の内側に沿って弧を描いています。'],
+];
 /** 空を見上げたときのはなし */
 const SIGHTS = {
   earth: '青白い星が地球です。すぐ隣の小さな点は月です。',
@@ -61,7 +77,7 @@ const button = (text: string, press: () => void, id = ''): HTMLButtonElement => 
   return b;
 };
 
-/** 火星の基地を歩くときの操作部 */
+/** 火星の基地や船の中を、自分で歩くときの操作部 */
 export class Stroll {
   private readonly walk = new Walk();
   private readonly panel = el('div', 'stroll');
@@ -79,10 +95,15 @@ export class Stroll {
 
   constructor(private readonly app: App, private readonly leave: () => void, photo: () => void) {
     const top = el('div', 'spots'), row = el('div', 'hours');
-    for (const s of SPOTS) top.append(button(s.name, () => this.go(s)));
+    for (const [list, kind] of [[SPOTS, 'base'], [DECK, 'deck']] as const) for (const s of list) {
+      const b = button(s.name, () => this.go(s));
+      b.className = kind;
+      top.append(b);
+    }
     top.append(button('探査車に乗る', () => this.board('rover'), 'board'), button('空から見る', () => this.board('drone'), 'fly'));
     for (const [h, name] of HOURS) {
       const b = button(name, () => this.setHour(h));
+      b.className = 'hour';
       this.hours.set(h, b);
       row.append(b);
     }
@@ -104,11 +125,13 @@ export class Stroll {
   }
 
   /** 場所を用意して、歩き始める */
-  async start(): Promise<void> {
-    const scene = (await this.app.prepare('stay')) as StayScene;
+  async start(site: Walk['site']): Promise<void> {
+    const scene = (await this.app.prepare(site)) as StayScene | CruiseScene;
     this.outside = await scene.ground();
-    this.parlour = await scene.parlour();
-    this.go(SPOTS[0]!);
+    if ('parlour' in scene) this.parlour = await scene.parlour();
+    this.walk.site = site;
+    this.panel.classList.toggle('ship', site === 'cruise');
+    this.go((site === 'cruise' ? DECK : SPOTS)[0]!);
     this.setHour('morning');
     this.since = this.walk.clock;
     this.app.view.reset();
@@ -145,7 +168,7 @@ export class Stroll {
     if (w.clock - this.since < 7) text = this.help;
     else if (w.sight) text = SIGHTS[w.sight];
     else {
-      text = (w.room ? ROOM : NOTES).find(([x, z, r]) => Math.hypot(w.x - x, w.z - z) < r)?.[3] ?? '';
+      text = (w.site === 'cruise' ? ABOARD : w.room ? ROOM : NOTES).find(([x, z, r]) => Math.hypot(w.x - x, w.z - z) < r)?.[3] ?? '';
     }
     if (text === this.note.dataset.text) return;
     this.note.dataset.text = text;

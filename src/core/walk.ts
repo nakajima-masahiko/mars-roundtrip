@@ -28,6 +28,8 @@ export class Walk {
   lift = 0;
   /** 端末の傾きで向いている分。進む向きに足す */
   lean = 0;
+  /** 歩いている場面 */
+  site: 'stay' | 'cruise' = 'stay';
   hour: Hour = 'morning';
   indoors = false;
   /** 基地の談話室の中にいるか */
@@ -109,7 +111,7 @@ export class Walk {
     if (this.seat) return this.ride(dt);
     this.yaw += this.input.turn * dt * 1.6;
     const n = Math.max(1, Math.hypot(this.input.x, this.input.y));
-    const speed = this.indoors ? 1.1 : this.input.run ? 5.6 : 2.6;
+    const speed = this.indoors ? (this.site === 'cruise' ? 1.8 : 1.1) : this.input.run ? 5.6 : 2.6;
     const a = this.yaw + this.lean, right = (this.input.x / n) * speed, ahead = (this.input.y / n) * speed;
     // 跳んでいるあいだは、ほとんど向きを変えられない
     const k = 1 - Math.exp(-dt * (this.lift > 0 ? 0.8 : 7));

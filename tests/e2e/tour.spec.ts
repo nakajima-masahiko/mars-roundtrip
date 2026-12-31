@@ -167,3 +167,21 @@ test('火星の基地を歩いて、旅に戻れる', async ({ page }) => {
   await expect(page.locator('#play')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('船の居住区を歩いて、旅に戻れる', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = watch(page);
+  await page.setViewportSize({ width: 640, height: 320 });
+  await page.goto(`${BASE}&t=135`);
+  await page.waitForFunction(() => (window as any).__app?.time > 135.1, null, { timeout: 60_000 });
+  await page.keyboard.press(' ');
+  await page.locator('#visit').click();
+  await page.waitForFunction(() => (window as any).__app.walk, null, { timeout: 60_000 });
+  for (const name of ['食卓', '菜園', '机', '運動の場所', '通路']) {
+    await page.locator('#spots button', { hasText: name }).click();
+    expect(await page.evaluate(() => { const w = (window as any).__app.walk; return w.ground.solid(w.x, w.z); }), name).toBe(false);
+  }
+  await page.locator('#leave').click();
+  await expect(page.locator('#play')).toBeVisible();
+  expect(errors).toEqual([]);
+});

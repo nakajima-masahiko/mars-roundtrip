@@ -143,9 +143,9 @@ fieldset label { display: inline-flex; align-items: center; gap: 7px; min-height
 input[type="radio"] { width: 18px; height: 18px; accent-color: var(--mars); margin: 0; }
 #tech { color: var(--dim); margin-top: 18px; font-size: 13px; }
 
-#walk { display: grid; justify-content: start; justify-items: start; align-content: center; gap: 2px; clear: both; width: 100%; height: auto; min-height: 64px; margin: 0 0 16px; padding: 10px 16px; background: rgba(226, 122, 75, 0.2); line-height: 1.4; }
-#walk:hover { background: rgba(226, 122, 75, 0.32); }
-#walk span { font-size: 14px; }
+#walk, #walkship { display: grid; justify-content: start; justify-items: start; align-content: center; gap: 2px; clear: both; width: 100%; height: auto; min-height: 64px; margin: 0 0 10px; padding: 10px 16px; background: rgba(226, 122, 75, 0.2); line-height: 1.4; }
+#walk:hover, #walkship:hover { background: rgba(226, 122, 75, 0.32); }
+#walk span, #walkship span { font-size: 14px; }
 #readying { position: fixed; inset: 0; display: none; place-items: center; font-size: 16px; background: rgba(0, 0, 0, 0.55); }
 body.readying #readying { display: grid; }
 body.walking .chrome:not(#tilt), body.walking #outro, body.walking #title, body.walking #caption, body.walking #note, body.walking #wait { display: none; }
@@ -158,6 +158,7 @@ body.walking #tilt { top: calc(var(--t) + 56px); }
 #hours { top: auto; bottom: calc(var(--b) + 10px); justify-content: center; }
 #spots button, #hours button { pointer-events: auto; }
 #stick, #hop { display: none; }
+#stroll.ship .base, #stroll:not(.ship) .deck, #stroll.ship .hour, #stroll.ship #board, #stroll.ship #fly { display: none; }
 #ride { display: none; position: fixed; right: calc(var(--r) + 4px); bottom: calc(var(--b) + 88px); flex-direction: column; align-items: flex-end; gap: 10px; }
 #stroll.riding #ride { display: flex; }
 #stroll.riding #hop, #stroll.riding:not(.flying) #board, #stroll.flying #fly, #stroll:not(.flying) #pedals { display: none; }

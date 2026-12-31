@@ -4,6 +4,7 @@ import { DURATION, locate, missionDay, type SceneId, type TourPoint } from './co
 import type { ViewControl } from './core/view';
 import type { Walk } from './core/walk';
 import type { StayScene } from './scenes/stay';
+import type { CruiseScene } from './scenes/cruise';
 import type { SceneContext, Shot, TourScene } from './scenes/types';
 
 type Factory = () => Promise<TourScene>;
@@ -120,7 +121,7 @@ export class App {
 
   /** 歩く人の目から見た基地を描く */
   private stroll(w: Walk, dt: number): void {
-    const scene = this.scenes.get('stay')?.ready as StayScene | undefined;
+    const scene = this.scenes.get(w.site)?.ready as StayScene | CruiseScene | undefined;
     if (!scene) return;
     const { camera } = this.engine;
     w.lean = this.view.tilt.yaw;
