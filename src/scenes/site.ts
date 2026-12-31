@@ -1,0 +1,136 @@
+import * as THREE from 'three/webgpu';
+import { uniform, vec3, vec4 } from 'three/tsl';
+import { createAstronaut, createBase, createRover, type Astronaut, type Base, type Rover } from '../objects/base';
+import { Particles, type Plume } from '../objects/effects';
+import { environment } from '../objects/env';
+import { landerPlumes } from '../objects/fleet';
+import { MarsAir } from '../objects/marsair';
+import { StarSky } from '../objects/stars';
+import { HeightField, PAD, createGround, createRocks } from '../objects/terrain';
+import { LANDER_FOOT, createLander, type Lander } from '../objects/vehicles';
+import { STAR_TILT } from './space';
+import type { SceneContext } from './types';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+/**
+ * アルカディア平原。着陸、滞在、離陸の3場面で同じものを使う。
+ * 各場面は update のたびに、すべての状態（光、乗り物、粒子）を設定し直すこと。
+ */
+export interface MarsSite {
+  scene: THREE.Scene;
+  field: HeightField;
+  air: MarsAir;
+  base: Base;
+  rover: Rover;
+  crew: Astronaut[];
+  sky: StarSky;
+  lander: Lander & { body: THREE.Group; plumes: { group: THREE.Group; list: Plume[] } };
+  /** 噴射で舞い上がる砂 */
+  blast: Particles;
+  /** 砂嵐で流れる砂 */
+  storm: Particles;
+  /** 探査車が巻き上げる砂 */
+  trail: Particles;
+  /** 着陸場の地面の高さ */
+  padY: number;
+  prepare(camera: THREE.Camera): void;
+}
+
+/** 探査車の位置と向き。砂ぼこりの粒子が使う */
+const trailMatrix: any = uniform(new THREE.Matrix4());
+
+let shared: Promise<MarsSite> | undefined;
+
+export function marsSite(ctx: SceneContext): Promise<MarsSite> {
+  shared ??= build(ctx);
+  shared.catch(() => (shared = undefined));
+  return shared;
+}
+
+async function build({ assets, quality, renderer }: SceneContext): Promise<MarsSite> {
+  const [heights, sky] = await Promise.all([assets.buffer('base_height.bin'), StarSky.load(assets)]);
+  const scene = new THREE.Scene();
+  const field = new HeightField(heights);
+  const air = new MarsAir(scene);
+  air.shadows(quality.shadowSize, 78);
+  sky.setOrientation(STAR_TILT);
+  sky.brightness.value = 0;
+  // 空の球より手前に描き、昼は見えなくする
+  sky.group.traverse((o) => { o.renderOrder = o.renderOrder === -30 ? -4 : -3; });
+  (sky.group.children[0] as THREE.Mesh).visible = false;
+  const base = createBase(field);
+  const rover = createRover();
+  const crew = [createAstronaut(true), createAstronaut(false), createAstronaut(true)];
+
+  const lander = createLander();
+  const body = new THREE.Group();
+  lander.group.rotation.x = -Math.PI / 2;
+  const plumes = landerPlumes();
+  lander.group.add(plumes.group);
+  body.add(lander.group);
+
+  const padY = field.at(PAD.x, PAD.z) + 0.23;
+  const n = (x: number) => Math.round(x * quality.density);
+  const blast = new Particles({
+    count: n(420), seed: 5, color: [0.52, 0.3, 0.17], opacity: 0.5,
+    motion: (r: any, time: any) => {
+      const life = time.mul(0.34).add(r.x).fract();
+      const a = r.y.mul(Math.PI * 2);
+      const dist = life.pow(0.55).mul(r.z.mul(70).add(26)).add(3);
+      const h = life.mul(life).mul(r.w.mul(15).add(2.5)).add(0.8);
+      return {
+        position: vec3(a.cos().mul(dist).add(PAD.x), h.add(padY), a.sin().mul(dist).add(PAD.z)),
+        size: life.mul(13).add(2.4),
+        alpha: life.smoothstep(0, 0.07).mul(life.oneMinus().pow(1.5)),
+      };
+    },
+  });
+  const storm = new Particles({
+    count: n(320), seed: 6, color: [0.34, 0.185, 0.095], opacity: 0.34,
+    motion: (r: any, time: any) => {
+      const x = r.x.mul(260).add(time.mul(r.w.mul(16).add(24))).mod(260).sub(130);
+      const z = r.y.mul(150).sub(75);
+      const lift = time.mul(1.7).add(r.w.mul(30)).sin().mul(1.4);
+      return {
+        position: vec3(x.sub(14), r.z.mul(r.z).mul(24).add(lift).add(0.5), z.add(4)),
+        size: r.w.mul(9).add(6),
+        alpha: x.abs().smoothstep(130, 90),
+      };
+    },
+  });
+  const trail = new Particles({
+    count: n(120), seed: 7, color: [0.5, 0.29, 0.165], opacity: 0.34,
+    // 探査車の座標系。後ろ（-z）へ流れる
+    motion: (r: any, time: any) => {
+      const life = time.mul(0.42).add(r.x).fract();
+      return {
+        position: trailMatrix.mul(vec4(
+          r.y.sub(0.5).mul(3.4).add(life.mul(r.z.sub(0.5)).mul(5)),
+          life.mul(r.w.mul(1.7).add(0.3)).add(0.25),
+          life.mul(-15).sub(2.6),
+          1,
+        )).xyz,
+        size: life.mul(2.6).add(0.45),
+        alpha: life.smoothstep(0, 0.1).mul(life.oneMinus().pow(1.7)),
+      };
+    },
+  });
+
+  scene.add(sky.group, createGround(field, quality), createRocks(field, quality.density), base.group, rover.group, body, blast.mesh, storm.mesh, trail.mesh, ...crew.map((c) => c.group));
+  scene.environment = environment(renderer, {
+    sun: new THREE.Vector3(0, 1, 0), sunPower: 0, space: [0.5, 0.35, 0.23], planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.02, planetColor: [0.24, 0.13, 0.07],
+  });
+  return {
+    scene, field, air, base, rover, crew, sky, blast, storm, trail, padY,
+    lander: { ...lander, body, plumes },
+    prepare(camera) {
+      air.follow(camera);
+      rover.group.updateMatrixWorld();
+      trailMatrix.value.copy(rover.group.matrixWorld);
+    },
+  };
+}
+
+/** 着陸脚が地面についた状態での、機体の原点の高さ */
+export const restHeight = (site: MarsSite): number => site.padY - LANDER_FOOT + 0.15;

@@ -24,8 +24,9 @@ const orbit = lazy(() => import('./scenes/orbit').then((m) => m.OrbitScene));
 const departure = lazy(() => import('./scenes/departure').then((m) => m.DepartureScene));
 const arrival = lazy(() => import('./scenes/arrival').then((m) => m.ArrivalScene));
 const cruise = lazy(() => import('./scenes/cruise').then((m) => m.CruiseScene));
+const stay = lazy(() => import('./scenes/stay').then((m) => m.StayScene));
 const FACTORIES: Record<SceneId, (ctx: SceneContext) => () => Promise<TourScene>> = {
-  orbit, departure, cruise, arrival, landing: orbit, stay: orbit, ascent: orbit, return: orbit,
+  orbit, departure, cruise, arrival, landing: orbit, stay, ascent: orbit, return: orbit,
 };
 
 const memory = {
