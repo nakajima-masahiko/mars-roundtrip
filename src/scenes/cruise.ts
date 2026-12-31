@@ -6,6 +6,7 @@ import { orbitalPeriodDays, planetPosition, type PlanetName } from '../orbit/pla
 import type { V3 } from '../orbit/vec';
 import { environment } from '../objects/env';
 import { createFullShip, type FullShip } from '../objects/fleet';
+import { createCrew } from '../objects/crew';
 import { createHabitat, FLOOR } from '../objects/habitat';
 import { Tag } from '../objects/label';
 import { Ribbon } from '../objects/ribbon';
@@ -108,6 +109,15 @@ class SystemMap {
   }
 }
 
+/** 回転居住区の床に立たせる。turn が 0 で進む向き、π/2 で +z の壁を向く */
+function stand(g: THREE.Object3D, a: number, z: number, turn: number): void {
+  const up = new THREE.Vector3(-Math.cos(a), -Math.sin(a), 0);
+  const ahead = new THREE.Vector3(-Math.sin(a), Math.cos(a), 0);
+  const f = ahead.multiplyScalar(Math.cos(turn)).add(new THREE.Vector3(0, 0, Math.sin(turn)));
+  g.position.set(Math.cos(a) * FLOOR, Math.sin(a) * FLOOR, z);
+  g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(up, f), up, f));
+}
+
 const GALAXY = galaxyTilt(new THREE.Vector3(0.12, -0.16, -1), new THREE.Vector3(0.55, 1, 0));
 
 /** 場面3: 往路の航行。俯瞰図、居住区の中、星の海を行く船 */
@@ -118,6 +128,9 @@ export class CruiseScene extends SpaceScene {
   private insideSky!: StarSky;
   private readonly earthTag = new Tag('地球', 0.03, '#bcd6ff');
   private readonly earthDot: THREE.Mesh;
+  private readonly walker = createCrew({ suit: 0x24405c, trim: 0xc8552b, skin: 0xc99473, hair: 0x15110f });
+  private readonly grower = createCrew({ suit: 0x9aa58e, trim: 0x2f5a63, skin: 0xe0b290, hair: 0x2a1a12, long: true });
+  private readonly writer = createCrew({ suit: 0x24405c, trim: 0xe0b45a, skin: 0x7c4f36, hair: 0x0d0b0a });
   private phase = 0;
 
   constructor(ctx: SceneContext) {
@@ -144,14 +157,14 @@ export class CruiseScene extends SpaceScene {
     this.map = new SystemMap(this.ctx, mapSky, { earth, mars });
 
     this.insideSky = insideSky;
-    insideSky.brightness.value = 1.3;
+    insideSky.brightness.value = 4;
     const hab = createHabitat();
-    this.inside.add(insideSky.group, hab.group);
+    this.inside.add(insideSky.group, hab.group, this.walker.group, this.grower.group, this.writer.group);
     this.inside.environment = environment(renderer, { sun: new THREE.Vector3(-1, 0, 0), sunPower: 0, space: [0.34, 0.33, 0.31], planet: new THREE.Vector3(-1, 0, 0), planetEdge: 0.1, planetColor: [0.9, 0.86, 0.78] });
     this.inside.environmentIntensity = 0.42;
     for (const [a, i] of [[-0.24, 6], [0.02, 7], [0.3, 6]] as const) {
-      const l = new THREE.PointLight(0xffdcb4, i, 9, 1.7);
-      const r = FLOOR - 2.3;
+      const l = new THREE.PointLight(0xffe2c0, i * 0.55, 11, 1.2);
+      const r = FLOOR - 1.7;
       l.position.set(Math.cos(a) * r, Math.sin(a) * r, 0);
       this.inside.add(l);
     }
@@ -184,6 +197,13 @@ export class CruiseScene extends SpaceScene {
       this.phase = 1;
       const u = t - 30;
       this.insideSky.setOrientation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -u * RING_SPEED).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.4, 0.9, 0))));
+      const v = u * 0.026 - 0.12;
+      stand(this.walker.group, v, -0.42, 0);
+      this.walker.walk(((v * FLOOR) / 1.35) * Math.PI * 2, 1);
+      stand(this.grower.group, 0.125, -1.72, -Math.PI / 2);
+      this.grower.tend(u);
+      stand(this.writer.group, 0.226, 1.62, Math.PI / 2);
+      this.writer.sit(u);
       // 床に立って、弧を描く通路を歩く
       const a = -0.3 + u * 0.021;
       const eye = FLOOR - 1.62;
@@ -198,7 +218,7 @@ export class CruiseScene extends SpaceScene {
       s.near = 0.05;
       s.far = 400;
       s.exposure = 0.95;
-      s.bloom = 0.25;
+      s.bloom = 0.16;
       s.control = 'look';
       return s;
     }

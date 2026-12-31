@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cameraPosition, float, mix, normalMap, positionWorld, smoothstep, texture, varying, vec2, vec3 } from 'three/tsl';
+import { Fn, If, attribute, cameraPosition, float, mix, mx_noise_float, normalMap, positionWorld, smoothstep, texture, varying, vec2, vec3 } from 'three/tsl';
 import { breathe, clamp, ease, rng, smooth } from '../core/math';
 import type { Quality } from '../core/quality';
 
@@ -223,7 +223,7 @@ function craterTile(size: number): THREE.DataTexture {
 export const SOIL: [number, number, number] = [0.385, 0.2, 0.108];
 
 /** 基地を中心に、遠くほど粗くなる円形の格子 */
-export async function createGround(field: HeightField, quality: Quality): Promise<THREE.Mesh> {
+export async function createGround(field: HeightField, quality: Quality, wind: { storm: N; time: N }): Promise<THREE.Mesh> {
   const rings = quality.level === 'high' ? 330 : 230;
   const sectors = quality.level === 'high' ? 420 : 288;
   const r0 = 3, r1 = 57_500;
@@ -300,6 +300,16 @@ export async function createGround(field: HeightField, quality: Quality): Promis
     base.mulAssign(mid.b.mul(0.5).add(0.75));
     base.mulAssign(w.mul(0.14).oneMinus());
     base.mulAssign(mix(float(1), pitA.b.add(pitB.b).mul(0.75).add(0.25), high));
+    // 砂嵐のとき、地面をはうように流れる砂の筋
+    If(wind.storm.greaterThan(0.3), () => {
+      const run: N = wind.time.mul(11);
+      const bend: N = mx_noise_float(vec3(p.x.sub(run.mul(0.6)).div(23), p.z.div(17), 4)).mul(3.5);
+      const s1: N = mx_noise_float(vec3(p.x.sub(run).div(13), p.z.add(bend).div(1.15), 1));
+      const s2: N = mx_noise_float(vec3(p.x.sub(run.mul(1.5)).div(5.5), p.z.add(bend).div(0.42), 2));
+      const gust: N = mx_noise_float(vec3(p.x.sub(run.mul(1.2)).div(38), p.z.div(30), 3)).mul(0.9).add(0.6).clamp(0, 1);
+      const k: N = smoothstep(0.02, 0.6, s1.mul(0.7).add(s2.mul(0.45))).mul(gust).mul(smoothstep(110, 40, dist)).mul(smoothstep(0.3, 0.9, wind.storm));
+      base.assign(mix(base, vec3(0.62, 0.4, 0.25), k.mul(0.75)));
+    });
     return base;
   })();
   const a: N = mix(vec2(0.5) as N, fine.rg, smoothstep(70, 10, dist).mul(0.95).mul(w.mul(0.45).oneMinus()));

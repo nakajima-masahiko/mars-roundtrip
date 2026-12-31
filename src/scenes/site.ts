@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { footShade } from '../objects/crew';
 import { breathe } from '../core/math';
 import { uniform, vec3, vec4 } from 'three/tsl';
 import { createAstronaut, createBase, createRover, type Astronaut, type Base, type Rover } from '../objects/base';
@@ -9,6 +10,7 @@ import { MarsAir } from '../objects/marsair';
 import { StarSky } from '../objects/stars';
 import { HeightField, PAD, createGround, createRocks } from '../objects/terrain';
 import { LANDER_FOOT, createLander, type Lander } from '../objects/vehicles';
+import { weather } from '../objects/weather';
 import { STAR_TILT } from './space';
 import type { SceneContext } from './types';
 
@@ -60,7 +62,7 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
   // 空の球より手前に描き、昼は見えなくする
   sky.group.traverse((o) => { o.renderOrder = o.renderOrder === -30 ? -4 : -3; });
   (sky.group.children[0] as THREE.Mesh).visible = false;
-  const ground = await createGround(field, quality);
+  const ground = await createGround(field, quality, air);
   const rocks = await createRocks(field, quality.density);
   await breathe();
   const base = createBase(field);
@@ -68,6 +70,13 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
   const rover = createRover();
   const crew = [createAstronaut(true), createAstronaut(false), createAstronaut(true)];
 
+  weather(base.group, (x, z) => field.at(x, z));
+  await breathe();
+  weather(rover.group);
+  for (const c of crew) {
+    weather(c.group);
+    c.group.add(footShade(0.55));
+  }
   const lander = createLander();
   const body = new THREE.Group();
   lander.group.rotation.x = -Math.PI / 2;
@@ -104,6 +113,19 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
       };
     },
   });
+  // 目の前を横切る細い砂の筋
+  const streaks = new Particles({
+    count: n(260), seed: 8, color: [0.36, 0.21, 0.115], opacity: 0.4, stretch: 16, clock: storm.time,
+    motion: (r: any, time: any) => {
+      const x = r.x.mul(90).add(time.mul(r.w.mul(14).add(26))).mod(90).sub(45);
+      return {
+        position: vec3(x.sub(24), r.z.mul(r.z).mul(6).add(time.mul(3).add(r.w.mul(40)).sin().mul(0.12)).add(0.9), r.y.mul(42).sub(8)),
+        size: r.w.mul(0.05).add(0.03),
+        alpha: x.abs().smoothstep(45, 32),
+      };
+    },
+  });
+  storm.mesh.add(streaks.mesh);
   const trail = new Particles({
     count: n(120), seed: 7, color: [0.5, 0.29, 0.165], opacity: 0.34,
     // 探査車の座標系。後ろ（-z）へ流れる

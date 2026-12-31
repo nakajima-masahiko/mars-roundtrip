@@ -35,7 +35,7 @@ let cache: Materials | undefined;
 export function materials(): Materials {
   if (cache) return cache;
   const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardNodeMaterial(p);
-  const white = hullPanels(11, [222, 222, 218], 0.13);
+  const white = hullPanels(11, [222, 222, 218], 0.075);
   const gray = hullPanels(23, [82, 86, 92], 0.35);
   const cells = solarCells();
   const crumple = foil(3);

@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { abs, float, floor, fract, hash, mix, mx_noise_float, positionLocal, smoothstep, texture, vec2, vec3 } from 'three/tsl';
 import { rng } from '../core/math';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Kit, arcGeo, boxGeo, latheGeo, type MatName } from './kit';
@@ -8,11 +9,109 @@ import { RING_RADIUS } from './ship';
 export const FLOOR = RING_RADIUS + 1.9;
 export const CEILING = RING_RADIUS - 0.75;
 const W = 3.0;
+const SPAN = 0.62;
+const BAYS = 14;
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type N = any;
+
+/** 家具の足元の影と、天井の明かりの落ちる場所を描いた、床の明るさの図 */
+function floorLight(): THREE.CanvasTexture {
+  const len = 2 * SPAN * FLOOR;
+  const w = 2048, h = 512;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#cfcfcf';
+  g.fillRect(0, 0, w, h);
+  const px = (s: number) => (s / len) * w, pz = (z: number) => ((z + W) / (2 * W)) * h;
+  for (const z of [-1.15, 1.15]) {
+    for (let i = 0; i < 24; i++) {
+      const x = ((i + 0.5) / 24) * w;
+      const e = g.createRadialGradient(x, pz(z), 0, x, pz(z), px(1.3));
+      e.addColorStop(0, 'rgba(255,255,255,.55)');
+      e.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = e;
+      g.fillRect(x - px(1.3), 0, px(2.6), h);
+    }
+  }
+  // 影だけを落とすため、形そのものは画面の外に描く
+  const shade = (s: number, z: number, ws: number, wz: number, blur: number, k: number) => {
+    g.save();
+    g.shadowColor = `rgba(0,0,0,${k})`;
+    g.shadowBlur = blur;
+    g.shadowOffsetX = w * 2;
+    g.fillStyle = '#000';
+    g.fillRect(px(s - ws / 2) - w * 2, pz(z - wz / 2), px(ws), pz(wz) - pz(0));
+    g.restore();
+  };
+  for (const s of [-1, 1]) shade(len / 2, s * (W + 0.2), len + 4, 0.7, 60, 0.75);
+  for (let i = 0; i < BAYS; i++) {
+    const s = ((i + 0.5) / BAYS) * len;
+    if (i % 4 !== 3) for (const [b, k] of [[70, 0.6], [18, 0.75]] as const) shade(s, -W + 0.45, 1.95, 0.62, b, k);
+    const [z, d] = i % 3 === 0 ? [W - 0.45, 0.7] : i % 3 === 1 ? [W - 0.32, 0.6] : [W - 0.3, 0.56];
+    for (const [b, k] of [[70, 0.6], [18, 0.75]] as const) shade(s, z, 1.85, d, b, k);
+    if (i % 3 === 0) shade(s + 0.15, W - 1.3, 0.3, 0.3, 26, 0.7);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.anisotropy = 8;
+  return t;
+}
+
+/** 居住区の部材に、板目や継ぎ目と、隅ほど暗くなる陰影をつける */
+function finish(group: THREE.Group): void {
+  const p: N = positionLocal;
+  const rad: N = p.xy.length();
+  const ang: N = p.y.atan(p.x);
+  const s: N = ang.mul(FLOOR);
+  const h: N = float(FLOOR).sub(rad);
+  const side: N = float(W).sub(abs(p.z));
+  const lightMap = floorLight();
+  const onFloor: N = (texture(lightMap, vec2(ang.div(2 * SPAN).add(0.5), p.z.div(2 * W).add(0.5).oneMinus())) as N).r;
+  const low: N = smoothstep(0, 0.7, h).mul(0.45).add(0.55);
+  const top: N = float(FLOOR - CEILING);
+  const shell: N = low.mul(smoothstep(0, 0.5, abs(top.sub(h)).add(side.max(0))).mul(0.28).add(0.72));
+  const line = (x: N, w: number): N => smoothstep(w, w * 0.35, abs(fract(x.add(0.5)).sub(0.5)));
+  const isFloor: N = smoothstep(0.03, 0.02, h);
+
+  const paint: Partial<Record<MatName, () => N>> = {
+    wood: () => {
+      const row: N = floor(p.z.div(0.15));
+      const along: N = s.div(1.7).add(hash(row.add(40)).mul(7));
+      const id: N = hash(row.mul(17).add(floor(along)).add(900));
+      const grain: N = mx_noise_float(vec3(s.mul(1.6), p.z.mul(34), rad.mul(30).add(id.mul(20)))).mul(0.5)
+        .add(mx_noise_float(vec3(s.mul(7), p.z.mul(120), rad.mul(90))).mul(0.25));
+      const seam: N = line(p.z.div(0.15), 0.035).max(line(along, 0.004)).mul(isFloor);
+      const c: N = mix(vec3(0.36, 0.2, 0.1), vec3(0.5, 0.3, 0.165), id.mul(isFloor).add(isFloor.oneMinus().mul(0.5)));
+      return c.mul(grain.mul(0.3).add(1)).mul(seam.mul(0.55).oneMinus()).mul(mix(low, onFloor, isFloor));
+    },
+    carpet: () => {
+      const weave: N = mx_noise_float(vec3(s.mul(60), p.z.mul(60), 3)).mul(0.22).add(mx_noise_float(vec3(s.mul(2.5), p.z.mul(2.5), 8)).mul(0.08));
+      return vec3(0.085, 0.112, 0.135).mul(weave.add(1)).mul(onFloor);
+    },
+    cream: () => {
+      const pitch = (2 * SPAN * FLOOR) / BAYS;
+      const seam: N = line(s.div(pitch).add(0.5), 0.004).max(line(h.div(0.9).add(0.08), 0.007).mul(smoothstep(2.35, 2.3, h))).max(line(p.z.div(1.5), 0.004).mul(smoothstep(2.6, 2.63, h)));
+      return vec3(0.8, 0.735, 0.62).mul(seam.mul(0.4).oneMinus()).mul(shell).mul(mix(float(1), onFloor, isFloor));
+    },
+    white: () => vec3(0.66, 0.65, 0.61).mul(low),
+    cloth: () => vec3(0.032, 0.105, 0.125).mul(low).mul(mx_noise_float(p.mul(70)).mul(0.2).add(1)),
+  };
+  for (const m of group.children as THREE.Mesh[]) {
+    const f = paint[m.name as MatName];
+    if (!f) continue;
+    const mat = (m.material as THREE.MeshStandardNodeMaterial).clone();
+    mat.colorNode = f();
+    if (m.name === 'wood') mat.roughness = 0.42;
+    m.material = mat;
+  }
+}
 
 export function createHabitat(): { group: THREE.Group; screens: THREE.MeshStandardNodeMaterial } {
   const k = new Kit();
   const r = rng(2036);
-  const span = 0.62;
+  const span = SPAN;
   const slab = (mat: MatName, r0: number, r1: number, z0: number, z1: number, a0 = -span, a1 = span, seg = 40) =>
     k.add(mat, arcGeo([[r1 - RING_RADIUS, z1], [r0 - RING_RADIUS, z1], [r0 - RING_RADIUS, z0], [r1 - RING_RADIUS, z0]], RING_RADIUS, a0, a1, seg));
 
@@ -42,7 +141,7 @@ export function createHabitat(): { group: THREE.Group; screens: THREE.MeshStanda
     slab('wood', sill - 0.02, sill + 0.03, s > 0 ? W - 0.2 : -W + 0.12, s > 0 ? W - 0.12 : -W + 0.2);
     slab('metal', sill - 0.05, sill, s > 0 ? W - 0.12 : -W - 0.25, s > 0 ? W + 0.25 : -W + 0.12);
   }
-  const bays = 14;
+  const bays = BAYS;
   const pitch = (2 * span) / bays;
   const at = (a: number, radius: number, z: number, fn: () => void) => k.at({ rot: [0, 0, a] }, () => k.at({ at: [radius, 0, z] }, fn));
   for (let i = 0; i <= bays; i++) {
@@ -100,6 +199,7 @@ export function createHabitat(): { group: THREE.Group; screens: THREE.MeshStanda
   }
   const screens = new THREE.MeshStandardNodeMaterial({ color: 0x050709, emissive: 0x9fd6ff, emissiveIntensity: 0.9, roughness: 0.3 });
   const group = k.build(false);
+  finish(group);
   for (let i = 0; i < bays; i += 3) {
     const a = -span + (i + 0.5) * pitch;
     const g = new THREE.Group();
