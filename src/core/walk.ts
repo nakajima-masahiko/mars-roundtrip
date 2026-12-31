@@ -32,6 +32,8 @@ export class Walk {
   /** 操作。右と前が正、大きさは 1 まで */
   readonly input = { x: 0, y: 0, turn: 0, run: false };
   ground: Ground | null = null;
+  /** 足が地面についたとき。強さは 1 が着地 */
+  onStep: (force: number) => void = () => {};
   private vx = 0;
   private vz = 0;
   private vy = 0;
@@ -71,10 +73,17 @@ export class Walk {
     if (this.vy !== 0 || this.lift > 0) {
       this.lift += this.vy * dt - (GRAVITY * dt * dt) / 2;
       this.vy -= GRAVITY * dt;
-      if (this.lift <= 0) this.lift = this.vy = 0;
+      if (this.lift <= 0) {
+        this.lift = this.vy = 0;
+        this.onStep(1);
+      }
     } else {
       const v = Math.hypot(this.vx, this.vz);
-      if (v > 0.15) this.stride += v * dt * 2.1;
+      if (v > 0.15) {
+        const from = Math.floor(this.stride / Math.PI);
+        this.stride += v * dt * 2.1;
+        if (Math.floor(this.stride / Math.PI) !== from) this.onStep(0.35);
+      }
       else this.stride += (Math.round(this.stride / Math.PI) * Math.PI - this.stride) * (1 - Math.exp(-dt * 6));
     }
   }
