@@ -164,7 +164,7 @@ export class ReturnScene extends SpaceScene {
   }
 
   private readonly camA = track([[0, -92, 40, -188], [22, -42, 24, -146]]);
-  private readonly camB = track([[22, 15, 6, 74], [34, 9.5, 3.2, 86]]);
+  private readonly camB = track([[22, 17, 20, 80], [34, 12, 33, 92]]);
   private readonly camC = track([[34, 13, 4, 3], [51, 10, 1.2, 8]]);
 
   update(t: number): Shot {
@@ -450,7 +450,7 @@ export class ReturnScene extends SpaceScene {
     if (this.shot.cut === 1) {
       // カプセルの下に日本列島が見える向き。上が北。縦長の画面では、見える範囲に合わせて手前へずらす
       const tall = smooth(1.5 - camera.aspect, 0, 0.8);
-      this.earth.mesh.quaternion.copy(groundTrack(lerp(136.5, 139.5, tall), lerp(37, 45, tall), 180, this.drift));
+      this.earth.mesh.quaternion.copy(groundTrack(lerp(144, 141, tall), lerp(51, 52, tall), 180, this.drift));
       this.earth.mesh.updateMatrixWorld();
     }
     if (this.atSea) this.sea.follow(camera);
