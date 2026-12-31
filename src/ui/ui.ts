@@ -1,3 +1,4 @@
+import { STORIES } from './stories';
 import './style.css';
 import type { App } from '../app';
 import { phrases } from './phrase';
@@ -252,12 +253,17 @@ export class UI {
       return li;
     }));
     const now = locate(this.app.time).index;
+    $('story').querySelector('div')!.replaceChildren(...STORIES[CHAPTERS[now]!.id].map((text) => {
+      const el = document.createElement('p');
+      el.textContent = text;
+      return el;
+    }));
     [...list.children].forEach((li, i) => {
       if (i === now) li.firstElementChild!.setAttribute('aria-current', 'true');
       else li.firstElementChild!.removeAttribute('aria-current');
     });
     dialog.showModal();
-    list.children[now]?.querySelector('button')?.focus();
+    list.children[now]?.querySelector('button')?.focus({ preventScroll: true });
   }
 
   private jump(dir: number): void {

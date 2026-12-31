@@ -82,6 +82,8 @@ test('出発、一時停止、場面の移動、音の切り替えができる',
   await page.locator('#now').click();
   await expect(page.locator('#scenelist button')).toHaveCount(8);
   await expect(page.locator('#scenelist [aria-current]')).toContainText('地球出発');
+  await page.locator('#story summary').click();
+  await expect(page.locator('#story p').first()).toBeVisible();
   await page.locator('#scenelist button', { hasText: '地球周回軌道' }).click();
   await expect(page.locator('#scenes')).toBeHidden();
   await expect(page.locator('#now')).toContainText('地球周回軌道');
