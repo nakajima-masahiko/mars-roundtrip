@@ -247,11 +247,11 @@ export class ReturnScene extends SpaceScene {
     const entry = smooth(t, 34.8, 38) * (1 - smooth(t, 48, 51) * 0.7);
     const alt = lerp(122_000, 48_000, ease(u));
     mesh.position.set(0, -R - alt, 0);
-    mesh.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 2.35 - u * 0.12).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.55, 0.4, 0.2)));
-    const e = lerp(-0.24, -0.06, u);
-    this.setSun(new THREE.Vector3(-0.3, Math.sin(e), Math.cos(e)));
-    this.sun.intensity = 1.6 * smooth(e, -0.2, -0.05);
-    this.sun.color.setRGB(1, 0.62, 0.36);
+    // 日本海の上から本州の街明かりを横に見て、太平洋へ抜ける（向きは beforeRender で決める）。向こうの水平線は夜明け前
+    this.drift = u * 0.028;
+    const e = lerp(-0.232, -0.2, u);
+    this.setSun(new THREE.Vector3(-Math.cos(e), Math.sin(e), 0.22));
+    this.sun.intensity = 0;
     this.capsule.position.set(0, 0, 0);
     this.capsule.rotation.set(0.3 + 0.012 * Math.sin(t * 6.3), 0.02 * Math.sin(t * 4.1), t * 0.03);
     this.glow.group.visible = entry > 0.001;
@@ -451,6 +451,10 @@ export class ReturnScene extends SpaceScene {
       // カプセルの下に日本列島が見える向き。上が北。縦長の画面では、見える範囲に合わせて手前へずらす
       const tall = smooth(1.5 - camera.aspect, 0, 0.8);
       this.earth.mesh.quaternion.copy(groundTrack(lerp(144, 141, tall), lerp(51, 52, tall), 180, this.drift));
+      this.earth.mesh.updateMatrixWorld();
+    } else if (this.shot.cut === 2) {
+      const tall = smooth(1.5 - camera.aspect, 0, 0.8);
+      this.earth.mesh.quaternion.copy(groundTrack(lerp(135, 135.5, tall), lerp(38, 36.6, tall), 70, this.drift));
       this.earth.mesh.updateMatrixWorld();
     }
     if (this.atSea) this.sea.follow(camera);
