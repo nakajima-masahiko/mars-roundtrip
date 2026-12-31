@@ -153,6 +153,7 @@ export class LandingScene extends SpaceScene {
     site.storm.mesh.visible = site.trail.mesh.visible = false;
     site.sky.brightness.value = 0;
     site.evening.visible = false;
+    for (const d of site.devils) d.mesh.visible = false;
     site.scene.environmentIntensity = 0.4;
     site.base.setGrow(1);
     site.base.dish.rotation.set(-0.7, 2.2, 0);

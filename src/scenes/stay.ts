@@ -69,6 +69,15 @@ export class StayScene extends TourScene {
     for (const w of site.rover.wheels) w.rotation.x = u / 0.65;
   }
 
+  /** 塵旋風を置く。遠くの平原は手前の稜線に隠れるので、根元が見える高さへ上げる */
+  private devil(site: MarsSite, i: number, t: number, x: number, z: number, gain: number): void {
+    const d = site.devils[i]!;
+    d.mesh.visible = true;
+    d.time.value = t;
+    d.gain.value = gain;
+    d.foot.value.set(x, site.field.at(x, z) + 26, z);
+  }
+
   private stand(site: MarsSite, i: number, x: number, z: number, yaw: number, phase = 0, amount = 0): void {
     const c = site.crew[i]!;
     c.group.visible = true;
@@ -91,6 +100,7 @@ export class StayScene extends TourScene {
     s.pitch = [-0.25, 1.3];
     s.up.set(0, 1, 0);
     site.evening.visible = false;
+    for (const d of site.devils) d.mesh.visible = false;
     let fade = 0;
     for (const c of [0, 22, 38, 56, 74, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
     s.fade = ease(fade);
@@ -120,6 +130,8 @@ export class StayScene extends TourScene {
       this.stand(site, 0, 15.5 - t * 0.32, 9.5 + t * 0.1, -1.3, t * 4.6, 1);
       this.stand(site, 1, 17.4 - t * 0.31, 10.8 + t * 0.1, -1.3, t * 4.4 + 1, 1);
       s.cut = 0;
+      this.devil(site, 0, t, -1080 + t * 6, -470 - t * 8, 1);
+      this.devil(site, 1, t, -1500 + t * 5, -1250, 0.8);
       this.camA(t, s.position);
       s.target.set(lerp(-4, -16, t / 22), 3, lerp(4, 6, t / 22));
       s.fov = 44;
@@ -151,6 +163,7 @@ export class StayScene extends TourScene {
       this.stand(site, 0, 61.5, 56.5, -2.3, 0.3, 0.15);
       this.stand(site, 1, 57.5, 57.4, 2.6, Math.sin(t * 1.4), 0.35);
       s.cut = 2;
+      this.devil(site, 0, t, -440 + u * 7, -1010 + u * 2, 1);
       s.position.set(lerp(72, 67.5, ease(u / 18)), 0, lerp(78, 65.5, ease(u / 18)));
       s.position.y = f.at(s.position.x, s.position.z) + 2.1;
       s.target.set(lerp(50, 59.5, ease(u / 18)), f.at(57, 54) + lerp(2.6, 3.1, ease(u / 18)), lerp(56, 53, ease(u / 18)));
