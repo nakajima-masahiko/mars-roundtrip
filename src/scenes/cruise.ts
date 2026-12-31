@@ -6,6 +6,7 @@ import { orbitalPeriodDays, planetPosition, type PlanetName } from '../orbit/pla
 import type { V3 } from '../orbit/vec';
 import { environment } from '../objects/env';
 import { createFullShip, type FullShip } from '../objects/fleet';
+import { createAstronaut, type Astronaut } from '../objects/base';
 import { createCrew, type Crew } from '../objects/crew';
 import { createHabitat, FLOOR } from '../objects/habitat';
 import { Tag } from '../objects/label';
@@ -132,6 +133,8 @@ export class CruiseScene extends SpaceScene {
   private walker!: Crew;
   private grower!: Crew;
   private writer!: Crew;
+  private walkerOut!: Astronaut;
+  private readonly tether = new THREE.Group();
   private phase = 0;
 
   constructor(ctx: SceneContext) {
@@ -181,7 +184,13 @@ export class CruiseScene extends SpaceScene {
 
     await breathe();
     this.ship = createFullShip();
-    this.scene.add(this.ship.group, this.earthDot, this.earthTag.sprite);
+    await breathe();
+    this.walkerOut = createAstronaut(true);
+    this.walkerOut.pose(0.9, 0.55);
+    // 命綱。船体の手すりから、ゆるく弧を描いて腰へつながる
+    const line = new THREE.CatmullRomCurve3([[-1.9, 3.9, 33.2], [-3.2, 5.6, 33.4], [-4.3, 6.1, 34.8], [-3.6, 6.2, 36.4]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+    this.tether.add(new THREE.Mesh(new THREE.TubeGeometry(line, 40, 0.028, 6), new THREE.MeshStandardNodeMaterial({ color: 0xd8642c, roughness: 0.8 })));
+    this.scene.add(this.ship.group, this.walkerOut.group, this.tether, this.earthDot, this.earthTag.sprite);
     await breathe();
     this.scene.environment = environment(renderer, { sun: new THREE.Vector3(1, 0.3, 0), sunPower: 0, space: [0.05, 0.055, 0.07] });
     this.scene.environmentIntensity = 0.5;
@@ -237,6 +246,11 @@ export class CruiseScene extends SpaceScene {
     }
     this.phase = 2;
     this.ship.setTime(t);
+    // 船外で船体を点検する乗員。大きさの目安になる
+    const out = this.walkerOut.group;
+    this.tether.visible = out.visible = t < 57;
+    out.position.set(-3.45 + 0.1 * Math.sin(t * 0.5), 5.35 + 0.08 * Math.sin(t * 0.37 + 1), 36.6);
+    out.rotation.set(0.5 + 0.05 * Math.sin(t * 0.43), 2.5 + 0.07 * Math.sin(t * 0.31), 0.35);
     if (t < 57) {
       // 回る居住区のすぐそばを通る
       s.cut = 2;
