@@ -111,6 +111,11 @@ export class Sound {
     }
   }
 
+  /** 電話や別のアプリで止められた音を、再生の操作に合わせて起こす */
+  wake(): void {
+    if (this.enabled && this.g && this.g.ctx.state !== 'running') void this.g.ctx.resume().catch(() => {});
+  }
+
   private build(): Graph {
     const ctx = new AudioContext({ latencyHint: 'playback' });
     const gain = (v: number, to: AudioNode) => {

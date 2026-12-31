@@ -23,6 +23,7 @@ const formatClock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t 
 export interface SoundControl {
   readonly enabled: boolean;
   toggle(): void;
+  wake(): void;
 }
 
 export class UI {
@@ -225,6 +226,7 @@ export class UI {
   setPlaying(on: boolean): void {
     this.app.playing = on;
     this.awake(on);
+    if (on) this.sound.wake();
     this.refreshButtons();
   }
 
