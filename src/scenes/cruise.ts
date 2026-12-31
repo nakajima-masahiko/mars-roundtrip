@@ -7,6 +7,7 @@ import type { V3 } from '../orbit/vec';
 import { environment } from '../objects/env';
 import { createFullShip, type FullShip } from '../objects/fleet';
 import { createAstronaut, type Astronaut } from '../objects/base';
+import { Berth, PORTHOLE } from '../objects/berth';
 import { createCrew, type Crew } from '../objects/crew';
 import { createHabitat, FLOOR, SEATS, TREADMILL } from '../objects/habitat';
 import { Tag } from '../objects/label';
@@ -161,6 +162,12 @@ export class CruiseScene extends SpaceScene {
   private insideSky!: StarSky;
   private readonly earthTag = new Tag('地球', 0.03, '#bcd6ff');
   private readonly earthDot: THREE.Mesh;
+  /** 夜の個室。窓の外では、星が居住区の回転につれてまわる */
+  private readonly night = new THREE.Scene();
+  private nightSky!: StarSky;
+  private berth!: Berth;
+  private readonly nightDot: THREE.Mesh;
+  private readonly nightTag = new Tag('地球', 0.034, '#bcd6ff', 'right');
   private walker!: Crew;
   private grower!: Crew;
   private writer!: Crew;
@@ -174,10 +181,11 @@ export class CruiseScene extends SpaceScene {
   constructor(ctx: SceneContext) {
     super(ctx);
     this.earthDot = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(1.6, 2.4, 4.4) }));
+    this.nightDot = new THREE.Mesh(this.earthDot.geometry, this.earthDot.material);
   }
 
   override get views(): THREE.Scene[] {
-    return [this.map.scene, this.inside, this.scene];
+    return [this.map.scene, this.inside, this.scene, this.night];
   }
 
   override get active(): THREE.Scene {
@@ -186,8 +194,8 @@ export class CruiseScene extends SpaceScene {
 
   async load(): Promise<void> {
     const { assets, renderer } = this.ctx;
-    const [earth, mars, mapSky, insideSky] = await Promise.all([
-      assets.texture('earth_day'), assets.texture('mars_color'), StarSky.load(assets), StarSky.load(assets), this.loadSky(),
+    const [earth, mars, mapSky, insideSky, nightSky] = await Promise.all([
+      assets.texture('earth_day'), assets.texture('mars_color'), StarSky.load(assets), StarSky.load(assets), StarSky.load(assets), this.loadSky(),
     ]);
     // 俯瞰図は黄道が水平。星も実際の向きに合わせる
     mapSky.setOrientation(new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2 - 0.4091, 0, 0)));
@@ -245,9 +253,44 @@ export class CruiseScene extends SpaceScene {
     this.scene.environmentIntensity = 0.5;
     await breathe();
     this.shadows(66);
+    await breathe();
+    this.berth = await Berth.create();
+    this.nightSky = nightSky;
+    nightSky.brightness.value = 2.2;
+    this.night.add(nightSky.group, this.berth.group, this.nightDot, this.nightTag.sprite);
+    await breathe();
+    this.night.environment = environment(renderer, { sun: new THREE.Vector3(0, 1, 0), sunPower: 0, space: [0.16, 0.18, 0.24], planet: new THREE.Vector3(1, 0, 0.6), planetEdge: 0.3, planetColor: [0.6, 0.4, 0.24] });
+    this.night.environmentIntensity = 0.3;
   }
 
-  private readonly camNear = track([[45, 46, 30, 58], [57, 8, 47, 66]]);
+  /** 個室の夜。家族からの便りを読む */
+  private bedtime(t: number): Shot {
+    const s = this.shot, u = t - 45, v = ramp(t, 45, 57);
+    this.phase = 3;
+    this.berth.setTime(u);
+    const spin = u * RING_SPEED;
+    this.nightSky.setOrientation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), spin).multiply(GALAXY));
+    s.cut = 2;
+    s.control = 'look';
+    s.breadth = 0.57;
+    s.near = 0.05;
+    s.far = 1e6;
+    s.position.set(lerp(-0.62, -0.42, v), lerp(1.3, 1.24, v), lerp(-1.55, -1.12, v));
+    s.target.set(lerp(0.12, 0.08, ease(v)), lerp(1.02, 1.1, ease(v)), 0.9);
+    s.narrow = this.aside.set(s.target.x + 0.13, s.target.y - 0.06, 0.9);
+    s.fov = 48;
+    s.exposure = 1.25;
+    s.bloom = 0.3;
+    // 窓の中で、地球が小さな円を描く
+    const a = -1.0 + spin, far = 8000;
+    const e = new THREE.Vector3(PORTHOLE.x + Math.cos(a) * 0.14, PORTHOLE.y + Math.sin(a) * 0.14, 1.35).sub(s.position).normalize().multiplyScalar(far).add(s.position);
+    this.nightDot.position.copy(e);
+    this.nightDot.scale.setScalar(24);
+    this.nightTag.sprite.position.copy(e);
+    this.nightTag.opacity = smooth(u, 2, 3) * (1 - smooth(u, 6, 7));
+    return s;
+  }
+
   private readonly camOut = track([[57, 62, 34, 152], [70, -46, 58, 176]]);
 
   update(t: number, day: number): Shot {
@@ -305,12 +348,12 @@ export class CruiseScene extends SpaceScene {
       s.control = 'look';
       return s;
     }
+    if (t >= 45 && t < 57) return this.bedtime(t);
     this.phase = 2;
     this.ship.setTime(t);
     // 船外で船体を点検する乗員。大きさの目安になる
     const out = this.walkerOut.group;
-    this.tether.visible = out.visible = t < 57;
-    if (t >= 45) this.walkerOut.pose(0.9, 0.55);
+    this.tether.visible = out.visible = t < 30;
     out.position.set(-3.45 + 0.1 * Math.sin(t * 0.5), 5.35 + 0.08 * Math.sin(t * 0.37 + 1), 36.6);
     out.rotation.set(0.5 + 0.05 * Math.sin(t * 0.43), 2.5 + 0.07 * Math.sin(t * 0.31), 0.35);
     if (t < 30) {
@@ -327,12 +370,6 @@ export class CruiseScene extends SpaceScene {
       s.fov = 50;
       s.breadth = 0.2;
       s.near = 0.1;
-    } else if (t < 57) {
-      // 回る居住区のすぐそばを通る
-      s.cut = 2;
-      this.camNear(t, s.position);
-      s.target.set(lerp(-6, -14, ramp(t, 45, 57)), lerp(12, 4, ramp(t, 45, 57)), 14);
-      s.fov = 50;
     } else {
       s.cut = 3;
       this.camOut(t, s.position);
@@ -348,7 +385,7 @@ export class CruiseScene extends SpaceScene {
     this.disc.radius.value = 0.0035;
     this.sky.setOrientation(GALAXY);
     this.sky.brightness.value = 1.5;
-    const e = new THREE.Vector3(0.2, 0.05, -1).normalize().multiplyScalar(50_000);
+    const e = new THREE.Vector3(...(t < 30 ? [0.2, 0.05, -1] : [0.14, -0.1, -1]) as [number, number, number]).normalize().multiplyScalar(50_000);
     this.earthDot.position.copy(e);
     this.earthDot.scale.setScalar(55);
     this.earthTag.sprite.position.copy(e);
@@ -359,5 +396,6 @@ export class CruiseScene extends SpaceScene {
   override beforeRender(camera: THREE.PerspectiveCamera): void {
     if (this.phase === 0) this.map.beforeRender(camera);
     else if (this.phase === 2) this.earthTag.update(camera);
+    else if (this.phase === 3) this.nightTag.update(camera);
   }
 }
