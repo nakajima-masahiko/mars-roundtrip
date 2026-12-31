@@ -124,10 +124,10 @@ export async function createHabitat(): Promise<{ group: THREE.Group; screens: TH
     slab('dark', CEILING, CEILING + 0.05, z - 0.2, z + 0.2);
     for (let i = 0; i < 24; i++) {
       const a = -span + (i + 0.5) * ((2 * span) / 24);
-      slab('lamp', CEILING + 0.045, CEILING + 0.07, z - 0.1, z + 0.1, a - 0.019, a + 0.019, 2);
+      slab('lamp', CEILING + 0.045, CEILING + 0.057, z - 0.1, z + 0.1, a - 0.019, a + 0.019, 2);
     }
   }
-  for (let i = 0; i < 5; i++) slab('metal', CEILING + 0.03, CEILING + 0.13, -0.42 + i * 0.21, -0.33 + i * 0.21);
+  for (let i = 0; i < 5; i++) slab('metal', CEILING + 0.03, CEILING + 0.122, -0.42 + i * 0.21, -0.33 + i * 0.21);
 
   await breathe();
   // 壁。窓の高さだけ開けておく
@@ -218,7 +218,140 @@ export async function createHabitat(): Promise<{ group: THREE.Group; screens: TH
   }
   const leaves = new THREE.Mesh(leafGeometry(), new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.65, side: THREE.DoubleSide }));
   group.add(leaves);
+  await breathe();
+  group.add(wallPanels(pitch));
   return { group, screens };
+}
+
+/** 壁に掛ける案内板や絵。1枚の画像に4列2段で描く */
+function panelArt(): THREE.CanvasTexture {
+  const w = 512, h = 208;
+  const c = document.createElement('canvas');
+  c.width = w * 4;
+  c.height = h * 2;
+  const g = c.getContext('2d')!;
+  const font = (px: number, weight = 600) => { g.font = `${weight} ${px}px "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif`; };
+  const text = (t: string, x: number, y: number, px: number, color: string, weight = 600) => { font(px, weight); g.fillStyle = color; g.fillText(t, x, y); };
+  const disc = (x: number, y: number, r: number, color: string) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+  const r = rng(77);
+  const cells: (() => void)[] = [
+    // 居住区の案内
+    () => {
+      g.fillStyle = '#1c2a33'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#d4562c'; g.fillRect(0, 0, 118, h);
+      text('B', 28, 138, 96, '#fff', 800);
+      text('居住区', 148, 92, 62, '#f3eee4', 700);
+      text('HABITAT RING  0.38 G', 150, 148, 27, '#a9bcc4');
+    },
+    // 火星の絵
+    () => {
+      g.fillStyle = '#e9c9a0'; g.fillRect(0, 0, w, h);
+      disc(388, 74, 44, '#fbeed4');
+      ['#c9793f', '#a94f28', '#7a3219'].forEach((col, i) => {
+        g.fillStyle = col; g.beginPath(); g.moveTo(0, h);
+        for (let x = 0; x <= w; x += 32) g.lineTo(x, 104 + i * 32 + Math.sin(x * 0.012 * (i + 1) + i * 2) * 20);
+        g.lineTo(w, h); g.fill();
+      });
+      text('ARCADIA', 26, 50, 32, '#7a3219', 800);
+    },
+    // 子どもの絵
+    () => {
+      g.fillStyle = '#f6f2e6'; g.fillRect(0, 0, w, h);
+      disc(100, 104, 62, '#4a90c8'); disc(82, 88, 20, '#6cae5a'); disc(126, 124, 16, '#6cae5a');
+      disc(420, 104, 44, '#d8703c');
+      g.strokeStyle = '#444'; g.lineWidth = 5; g.setLineDash([14, 12]);
+      g.beginPath(); g.moveTo(168, 90); g.quadraticCurveTo(268, 10, 370, 84); g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#e4b43c'; g.beginPath(); g.moveTo(292, 48); g.lineTo(246, 34); g.lineTo(250, 68); g.fill();
+      text('いってらっしゃい', 176, 182, 27, '#c04a3a', 700);
+    },
+    // 家族や友人の写真
+    () => {
+      g.fillStyle = '#b98d5c'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 5; i++) {
+        g.save(); g.translate(62 + i * 97, 104 + (r() - 0.5) * 40); g.rotate((r() - 0.5) * 0.22);
+        g.fillStyle = '#f7f3ea'; g.fillRect(-41, -50, 82, 100);
+        const top = ['#8fc0dc', '#f0c48c', '#a8cfa0', '#c9b4dc', '#f2dc9c'][i]!;
+        g.fillStyle = top; g.fillRect(-34, -43, 68, 68);
+        g.fillStyle = ['#4e8a57', '#c0714c', '#3f7f92', '#7a6590', '#5f9760'][i]!; g.fillRect(-34, 4, 68, 21);
+        disc(-10, -4, 9, '#5a3b2b'); disc(12, -1, 8, '#2f2320');
+        g.restore();
+      }
+    },
+    // 栽培の表示
+    () => {
+      g.fillStyle = '#e8efe2'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#4c8a4e';
+      for (const [x, y, t] of [[82, 118, -0.7], [118, 92, 0.6], [92, 70, -0.5]] as const) { g.save(); g.translate(x, y); g.rotate(t); g.beginPath(); g.ellipse(0, 0, 46, 19, 0, 0, 7); g.fill(); g.restore(); }
+      g.fillRect(96, 74, 8, 108);
+      text('水耕栽培', 176, 94, 58, '#2f5e38', 700);
+      text('葉物  ハーブ  いちご', 180, 146, 29, '#55735a');
+    },
+    // 航路の図
+    () => {
+      g.fillStyle = '#0e1a24'; g.fillRect(0, 0, w, h);
+      g.lineWidth = 3;
+      for (const [rr, col] of [[42, '#4b88c4'], [72, '#c4683a']] as const) { g.strokeStyle = col; g.beginPath(); g.arc(112, 104, rr, 0, 7); g.stroke(); }
+      disc(112, 104, 11, '#ffd58a'); disc(112, 146, 7, '#7fb8ec'); disc(112, 32, 6, '#e88a58');
+      g.strokeStyle = '#f3eee4'; g.beginPath(); g.ellipse(112, 89, 57, 57, 0, Math.PI / 2, -Math.PI / 2, true); g.stroke();
+      text('地球から火星へ', 214, 92, 38, '#f3eee4', 700);
+      text('KANATA  2035', 216, 142, 29, '#8fb0c4');
+    },
+    // 非常時の案内
+    () => {
+      g.fillStyle = '#f1ece0'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#2d8a5a'; g.fillRect(24, 28, 152, 152);
+      g.fillStyle = '#fff'; g.beginPath(); g.moveTo(52, 90); g.lineTo(104, 90); g.lineTo(104, 58); g.lineTo(154, 104); g.lineTo(104, 150); g.lineTo(104, 118); g.lineTo(52, 118); g.fill();
+      text('退避区画', 206, 98, 58, '#24513a', 700);
+      text('STORM SHELTER', 210, 148, 31, '#5a6f62');
+    },
+    // 山と海の絵
+    () => {
+      const e = g.createLinearGradient(0, 0, 0, h); e.addColorStop(0, '#f3b78a'); e.addColorStop(0.6, '#f8e2c0'); e.addColorStop(0.61, '#3f7c98'); e.addColorStop(1, '#1f4f6c');
+      g.fillStyle = e; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#5b6f94'; g.beginPath(); g.moveTo(90, 126); g.quadraticCurveTo(208, 96, 240, 40); g.lineTo(284, 40); g.quadraticCurveTo(318, 96, 440, 126); g.fill();
+      g.fillStyle = '#fff'; g.beginPath(); g.moveTo(240, 40); g.lineTo(284, 40); g.lineTo(302, 74); g.lineTo(276, 62); g.lineTo(260, 78); g.lineTo(244, 62); g.lineTo(222, 74); g.fill();
+    },
+  ];
+  cells.forEach((draw, i) => {
+    g.save();
+    g.translate((i % 4) * w, Math.floor(i / 4) * h);
+    g.beginPath(); g.rect(0, 0, w, h); g.clip();
+    draw();
+    g.restore();
+  });
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** 窓の上の壁に、案内板と絵を並べる */
+function wallPanels(pitch: number): THREE.Mesh {
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
+  const hw = 0.54, hh = 0.22, radius = CEILING + 0.36;
+  const plan: [bay: number, side: -1 | 1, cell: number][] = [
+    [1, 1, 5], [3, -1, 0], [4, 1, 7], [5, -1, 4], [6, 1, 3], [8, -1, 1], [8, 1, 0], [9, 1, 2], [10, -1, 4], [11, 1, 6], [12, -1, 7], [13, 1, 1],
+  ];
+  for (const [bay, side, cell] of plan) {
+    const a = -SPAN + (bay + 0.5) * pitch;
+    const up = new THREE.Vector3(-Math.cos(a), -Math.sin(a), 0), n = new THREE.Vector3(0, 0, -side);
+    const right = new THREE.Vector3().crossVectors(up, n);
+    const o = new THREE.Vector3(Math.cos(a) * radius, Math.sin(a) * radius, side * (W - 0.045));
+    const b = pos.length / 3;
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+      const q = o.clone().addScaledVector(right, x * hw).addScaledVector(up, y * hh);
+      pos.push(q.x, q.y, q.z);
+      nor.push(n.x, n.y, n.z);
+      uv.push(((cell % 4) + (x + 1) / 2) / 4, 1 - (Math.floor(cell / 4) + (1 - y) / 2) / 2);
+    }
+    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return new THREE.Mesh(g, new THREE.MeshStandardNodeMaterial({ map: panelArt(), roughness: 0.6 }));
 }
 
 /** 葉はまとめて1つの形にするので、いったんためておく */
