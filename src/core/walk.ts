@@ -39,6 +39,8 @@ export class Walk {
   readonly rover = new Drive();
   /** 探査車のどこから見ているか。歩いているときは null */
   seat: 'cab' | 'chase' | null = null;
+  /** 正面に見えている、空のもの */
+  sight: 'earth' | 'sun' | null = null;
   /** 車がよけるべき人の居場所 */
   people: readonly (readonly [number, number])[] = [];
   /** 運転中に、車の向きからどれだけ横を見ているか */
@@ -56,6 +58,8 @@ export class Walk {
   board(seat: 'cab' | 'chase'): void {
     Object.assign(this, { seat, indoors: false, look: 0, pitch: 0, lift: 0, dim: 1 });
     this.rover.trail = this.rover.yaw;
+    this.x = this.rover.x;
+    this.z = this.rover.z;
   }
 
   /** 車のそばの、立てる場所に降りる */
