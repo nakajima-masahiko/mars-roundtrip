@@ -666,8 +666,13 @@ export function createAstronaut(accent = true): Astronaut {
   body.add('hullDark', rounded(0.22, 0.15, 0.09, 0.02), { at: [0, 1.28, 0.205] });
   body.box('lamp', 0.04, 0.02, 0.01, { at: [0.05, 1.31, 0.252] });
   body.add('white', new THREE.SphereGeometry(0.188, 28, 20), { at: [0, 1.7, -0.01] });
-  body.add('gold', new THREE.SphereGeometry(0.17, 28, 18, Math.PI * 0.1, Math.PI * 0.8, Math.PI * 0.24, Math.PI * 0.44), { at: [0, 1.7, 0.03], scale: [1.02, 1, 1] });
   group.add(body.build());
+  // 金を蒸着した、鏡のような面
+  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.17, 40, 26, Math.PI * 0.1, Math.PI * 0.8, Math.PI * 0.24, Math.PI * 0.44), new THREE.MeshStandardNodeMaterial({ name: 'visor', color: 0xffb648, metalness: 1, roughness: 0.13, emissive: 0x4a2204, emissiveIntensity: 0.35 }));
+  visor.name = 'gold';
+  visor.position.set(0, 1.7, 0.03);
+  visor.scale.set(1.02, 1, 1);
+  group.add(visor);
   const limb = (x: number, y: number, parts: (k: Kit) => void, lower: (k: Kit) => void, len: number) => {
     const j = new THREE.Group();
     j.position.set(x, y, 0);

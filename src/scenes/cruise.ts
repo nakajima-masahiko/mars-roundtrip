@@ -150,6 +150,9 @@ function stand(g: THREE.Object3D, a: number, z: number, turn: number): void {
 
 const GALAXY = galaxyTilt(new THREE.Vector3(0.12, -0.16, -1), new THREE.Vector3(0.55, 1, 0));
 
+/** 地図から、船外の乗員へ切り替える時刻 */
+const EVA = 23.5;
+
 /** 場面3: 往路の航行。俯瞰図、居住区の中、星の海を行く船 */
 export class CruiseScene extends SpaceScene {
   private map!: SystemMap;
@@ -249,20 +252,20 @@ export class CruiseScene extends SpaceScene {
 
   update(t: number, day: number): Shot {
     const s = this.shot;
-    s.fade = Math.max(smooth(1.4 - t, 0, 1.4), smooth(t, 29.2, 30) * (1 - smooth(t, 30, 31)), smooth(t, 44.2, 45) * (1 - smooth(t, 45, 46.2)), 1 - Math.min(1, Math.abs(t - 57) / 0.7), smooth(t, 69, 70));
+    s.fade = Math.max(smooth(1.4 - t, 0, 1.4), 1 - Math.min(1, Math.abs(t - EVA) / 0.7), smooth(t, 29.2, 30) * (1 - smooth(t, 30, 31)), smooth(t, 44.2, 45) * (1 - smooth(t, 45, 46.2)), 1 - Math.min(1, Math.abs(t - 57) / 0.7), smooth(t, 69, 70));
     s.note = undefined;
     s.dolly = 0;
     s.breadth = s.narrow = undefined;
     s.up.set(0, 1, 0);
     s.pitch = [-1.2, 1.2];
     s.control = 'orbit';
-    if (t < 30) {
+    if (t < EVA) {
       this.phase = 0;
       s.cut = 0;
       this.map.update(t, day, s);
       return s;
     }
-    if (t < 45) {
+    if (t >= 30 && t < 45) {
       this.phase = 1;
       const u = t - 30;
       this.insideSky.setOrientation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -u * RING_SPEED).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.4, 0.9, 0))));
@@ -307,9 +310,24 @@ export class CruiseScene extends SpaceScene {
     // 船外で船体を点検する乗員。大きさの目安になる
     const out = this.walkerOut.group;
     this.tether.visible = out.visible = t < 57;
+    if (t >= 45) this.walkerOut.pose(0.9, 0.55);
     out.position.set(-3.45 + 0.1 * Math.sin(t * 0.5), 5.35 + 0.08 * Math.sin(t * 0.37 + 1), 36.6);
     out.rotation.set(0.5 + 0.05 * Math.sin(t * 0.43), 2.5 + 0.07 * Math.sin(t * 0.31), 0.35);
-    if (t < 57) {
+    if (t < 30) {
+      // 命綱1本で漂う乗員に寄る。金色の面に船が映る
+      const u = ramp(t, EVA, 30);
+      const waist = new THREE.Vector3(-3.6, 6.2, 36.4);
+      out.rotation.set(0.16 + 0.05 * Math.sin(t * 0.43), 0.62 + 0.1 * u, 0.24 + 0.06 * Math.sin(t * 0.31));
+      out.position.copy(waist).sub(new THREE.Vector3(0, 1, -0.1).applyEuler(out.rotation));
+      this.walkerOut.pose(0.9 + 0.2 * Math.sin(t * 0.6), 0.5);
+      this.walkerOut.point(0.55 + 0.1 * Math.sin(t * 0.7));
+      s.cut = 4;
+      s.position.copy(waist).add(new THREE.Vector3(lerp(1.0, 2.0, u), lerp(0.5, 0.9, u), lerp(3.1, 2.7, u)));
+      s.target.copy(waist).add(new THREE.Vector3(-0.35, 0.35, 0));
+      s.fov = 50;
+      s.breadth = 0.2;
+      s.near = 0.1;
+    } else if (t < 57) {
       // 回る居住区のすぐそばを通る
       s.cut = 2;
       this.camNear(t, s.position);
@@ -321,7 +339,7 @@ export class CruiseScene extends SpaceScene {
       s.target.set(6, 4, 0);
       s.fov = 40;
     }
-    s.near = 1;
+    s.near = t < 30 ? 0.1 : 1;
     s.far = 1e6;
     s.exposure = 1.25;
     s.bloom = 0.35;
