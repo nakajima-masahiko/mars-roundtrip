@@ -289,6 +289,7 @@ export async function createGround(field: HeightField, quality: Quality, wind: {
   };
   // 大きさと向きの違う2枚を重ねて、くり返しを目立たなくする
   const pitA = aerial(1430, 0.7), pitB = aerial(6100, 2.3);
+  const pitC = quality.level === 'low' ? undefined : aerial(390, 1.6);
   const high: N = smoothstep(120, 700, dist);
   mat.colorNode = Fn(() => {
     const big: N = texture(spots, p.xz.div(5200)).rgb;
@@ -301,9 +302,11 @@ export async function createGround(field: HeightField, quality: Quality, wind: {
     base.assign(mix(base, vec3(0.17, 0.1, 0.075), smoothstep(0.5, 0.66, big.b.mul(0.55).add(small.r.mul(0.5))).mul(0.72)));
     const near: N = smoothstep(90, 6, dist);
     base.mulAssign(mix(float(1), fine.b.mul(1.15).add(0.42), near.mul(0.75)));
-    base.mulAssign(mid.b.mul(0.5).add(0.75));
+    // 37 m ごとのくり返しは、上空から見ると格子に見えるので消す
+    base.mulAssign(mix(mid.b.mul(0.5).add(0.75), float(1), smoothstep(150, 520, dist)));
     base.mulAssign(w.mul(0.14).oneMinus());
     base.mulAssign(mix(float(1), pitA.b.add(pitB.b).mul(0.75).add(0.25), high));
+    if (pitC) base.mulAssign(mix(float(1), pitC.b.mul(1.1).add(0.45), high.mul(0.6)));
     // 砂嵐のとき、地面をはうように流れる砂の筋
     If(wind.storm.greaterThan(0.3), () => {
       const run: N = wind.time.mul(11);
@@ -318,7 +321,7 @@ export async function createGround(field: HeightField, quality: Quality, wind: {
   })();
   const a: N = mix(vec2(0.5) as N, fine.rg, smoothstep(70, 10, dist).mul(0.95).mul(w.mul(0.45).oneMinus()));
   const b: N = mix(vec2(0.5) as N, mid.rg, smoothstep(500, 60, dist).mul(0.42));
-  const c: N = mix(vec2(0.5) as N, pitA.rg.add(pitB.rg).sub(0.5), high.mul(0.7));
+  const c: N = mix(vec2(0.5) as N, pitC ? pitA.rg.add(pitB.rg).add(pitC.rg.sub(0.5).mul(0.6)).sub(0.5) : pitA.rg.add(pitB.rg).sub(0.5), high.mul(0.7));
   const sum: N = a.add(b).add(c).sub(1);
   mat.normalNode = normalMap(vec3(sum, 1));
   const m = new THREE.Mesh(g, mat);

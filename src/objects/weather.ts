@@ -36,7 +36,7 @@ export function weather(root: THREE.Object3D, ground: (x: number, z: number) => 
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     const mat = mesh.material as THREE.Material;
-    if (!mesh.isMesh || !(mat instanceof THREE.MeshStandardNodeMaterial) || mat.colorNode || mat.transparent || ['lamp', 'window', 'red', 'gold', 'solar'].includes(mesh.name)) return;
+    if (!mesh.isMesh || !(mat instanceof THREE.MeshStandardNodeMaterial) || mat.colorNode || mat.transparent || ['lamp', 'window', 'red', 'gold', 'solar', 'crop'].includes(mesh.name)) return;
     const pos = mesh.geometry.getAttribute('position');
     const h = new Float32Array(pos.count);
     m.multiplyMatrices(inv, mesh.matrixWorld);

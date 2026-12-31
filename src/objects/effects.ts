@@ -207,7 +207,8 @@ export class EntryGlow {
         const facing: N = f.oneMinus().pow(l.sharp).mul(0.6).add(i ? 0.3 : 0.5).mul(smoothstep(0, 0.95, f).pow(1.4)).mul(2.1);
         const back: N = p.z.negate().div(L).clamp(0, 1);
         const front: N = smoothstep(-0.2 * radius, 0.75 * radius, p.z);
-        const ang: N = p.xy.normalize();
+        // 頭の側で筋が一点に集まらないよう、向きではなく位置でゆらす
+        const ang: N = p.xy.div(R);
         // 前から後ろへ流れる筋
         const q: N = vec3(ang.mul(3.2 + i), p.z.div(radius).mul(0.5).add(this.time.mul(5.5 + i)));
         const n: N = mx_noise_float(q).mul(0.6).add(mx_noise_float(q.mul(vec3(3.1, 3.1, 1.7))).mul(0.4));
