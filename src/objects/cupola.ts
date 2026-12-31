@@ -7,7 +7,7 @@ import { Kit, latheGeo } from './kit';
 const PANE = 0.74, OUTER = 1.62, ROOM = 2.3;
 
 /** 回転体の面を、内側から見えるように裏返す */
-function inward(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+export function inward(geo: THREE.BufferGeometry): THREE.BufferGeometry {
   const g = geo.toNonIndexed();
   const flip = (name: string, sign: number) => {
     const a = g.getAttribute(name) as THREE.BufferAttribute, n = a.itemSize, d = a.array;
