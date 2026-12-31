@@ -9,6 +9,7 @@ import { Tag } from '../objects/label';
 import { Beam } from '../objects/beam';
 import { Dash } from '../objects/dash';
 import { Footing } from '../objects/footing';
+import { Marks } from '../objects/marks';
 import { Lounge } from '../objects/lounge';
 import { PAD } from '../objects/terrain';
 import { LADDER, LANDER_FOOT } from '../objects/vehicles';
@@ -265,6 +266,7 @@ export class StayScene extends TourScene {
   private seen = 0;
   private readonly dash = new Dash();
   private readonly beam = new Beam();
+  private readonly marks = new Marks();
   private footing: Promise<Ground> | undefined;
 
   /** 自分で歩くときの足場を用意する。建物の形から、通れない場所を調べる */
@@ -282,7 +284,7 @@ export class StayScene extends TourScene {
     for (const o of [site.base.group, site.lander.body]) await map.trace(o, at);
     map.rocks(site.rocks);
     site.rover.group.add(this.dash.mesh);
-    site.scene.add(this.beam.mesh);
+    site.scene.add(this.beam.mesh, this.marks.mesh);
     const aisle = f.at(GREENHOUSE.x, GREENHOUSE.z) + 0.28;
     const inside = (z: number) => Math.abs(z - GREENHOUSE.z) < 4;
     const within = (x: number, z: number) => Math.abs(x - GREENHOUSE.x + 4) < GREENHOUSE.length / 2 && inside(z);
@@ -339,6 +341,12 @@ export class StayScene extends TourScene {
     const lamp = night ? 12 : dusk ? 1.8 : 0, high = (x: number, z: number) => f.at(x, z);
     if (w.seat) this.beam.aim(w.x - Math.sin(w.rover.yaw) * 3, w.z - Math.cos(w.rover.yaw) * 3, w.rover.yaw, lamp, 46, 1.3, 16, high);
     else if (!w.indoors) this.beam.aim(w.x, w.z, w.yaw + w.lean, lamp * 0.45, 15, 0.6, 5, high);
+    // 砂の上を進んだ跡。舗装した発着場には残らない
+    const paved = Math.hypot(w.x - PAD.x, w.z - PAD.z) < PAD.r + 2;
+    this.marks.mesh.visible = true;
+    if (w.seat) {
+      if (!paved) this.marks.drive(w.x, w.z, high);
+    } else if (!paved && !w.indoors && w.lift === 0) this.marks.walk(w.x, w.z, high);
     site.sky.brightness.value = night;
     site.scene.environmentIntensity = night ? 0.09 : dusk ? 0.24 : 0.4;
     site.evening.visible = night > 0;
@@ -376,6 +384,8 @@ export class StayScene extends TourScene {
       s.target.copy(hub);
       s.fov = 50;
     } else facing(w.yaw, w.pitch).add(eye);
+    const gaze = s.target.clone().sub(eye).normalize();
+    w.sight = w.indoors || w.seat === 'chase' ? null : night && gaze.dot(EARTH_DIR) > 0.95 ? 'earth' : dusk && gaze.dot(site.air.sunDir.value as THREE.Vector3) > 0.95 ? 'sun' : null;
     return s;
   }
 
@@ -397,7 +407,7 @@ export class StayScene extends TourScene {
     for (const d of site.devils) d.mesh.visible = false;
     site.drone.group.visible = false;
     site.core.visible = false;
-    this.dash.mesh.visible = this.beam.mesh.visible = false;
+    this.dash.mesh.visible = this.beam.mesh.visible = this.marks.mesh.visible = false;
     this.indoors = t >= INDOORS && t < 90;
     let fade = 0;
     for (const c of [0, STEP, 22, GARDEN, 38, CORE, 56, DRIVE, 74, INDOORS, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));

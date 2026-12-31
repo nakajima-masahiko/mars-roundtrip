@@ -30,6 +30,11 @@ const NOTES: readonly (readonly [number, number, number, string])[] = [
   [36, 37, 12, '燃料をつくる機械とタンク。火星の空気と氷から、帰りの燃料と酸素をつくります。'],
   [2, 3, 46, '居住棟。かぶせた土が、宇宙から来る放射線と、夜の寒さを防ぎます。'],
 ];
+/** 空を見上げたときのはなし */
+const SIGHTS = {
+  earth: '青白い星が地球です。すぐ隣の小さな点は月です。',
+  sun: '火星の夕日は、まわりの空が青く見えます。細かな砂が、青い光を前へ散らすためです。',
+} as const;
 const HOURS: readonly [Hour, string][] = [['morning', '朝'], ['evening', '夕方'], ['night', '夜']];
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, id = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -119,6 +124,7 @@ export class Stroll {
     if (this.seat.textContent !== other) this.seat.textContent = other;
     let text = '';
     if (w.clock - this.since < 7) text = this.help;
+    else if (w.sight) text = SIGHTS[w.sight];
     else {
       text = NOTES.find(([x, z, r]) => Math.hypot(w.x - x, w.z - z) < r)?.[3] ?? '';
     }
