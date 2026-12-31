@@ -1,11 +1,12 @@
+import { Drive } from './drive';
 import { clamp } from './math';
 
 export type Hour = 'morning' | 'evening' | 'night';
 
-/** 歩ける場所。solid は通れない所、height は足もとの高さ */
+/** 歩ける場所。solid は半径 r の円が通れない所、height は足もとの高さ */
 export interface Ground {
   height(x: number, z: number): number;
-  solid(x: number, z: number): boolean;
+  solid(x: number, z: number, r?: number): boolean;
 }
 
 /** 火星の重力（m/s²） */
@@ -34,22 +35,51 @@ export class Walk {
   ground: Ground | null = null;
   /** 足が地面についたとき。強さは 1 が着地 */
   onStep: (force: number) => void = () => {};
+  /** 基地に止まっている探査車 */
+  readonly rover = new Drive();
+  /** 探査車のどこから見ているか。歩いているときは null */
+  seat: 'cab' | 'chase' | null = null;
+  /** 車がよけるべき人の居場所 */
+  people: readonly (readonly [number, number])[] = [];
+  /** 運転中に、車の向きからどれだけ横を見ているか */
+  look = 0;
+  private rest = 0;
   private vx = 0;
   private vz = 0;
   private vy = 0;
   private stride = 0;
 
   place(x: number, z: number, yaw: number, indoors = false): void {
-    Object.assign(this, { x, z, yaw, indoors, pitch: 0, lift: 0, vx: 0, vz: 0, vy: 0, dim: 1 });
+    Object.assign(this, { x, z, yaw, indoors, pitch: 0, lift: 0, vx: 0, vz: 0, vy: 0, dim: 1, seat: null });
+  }
+
+  board(seat: 'cab' | 'chase'): void {
+    Object.assign(this, { seat, indoors: false, look: 0, pitch: 0, lift: 0, dim: 1 });
+    this.rover.trail = this.rover.yaw;
+  }
+
+  /** 車のそばの、立てる場所に降りる */
+  alight(): void {
+    const r = this.rover, s = Math.sin(r.yaw), c = Math.cos(r.yaw);
+    for (const [side, ahead] of [[-4.6, 1], [4.6, 1], [-4.6, 4], [4.6, 4], [0, 6], [0, -6]] as const) {
+      const x = r.x + c * side - s * ahead, z = r.z - s * side - c * ahead;
+      if (this.ground?.solid(x, z)) continue;
+      r.speed = 0;
+      // 車のほうへ、少し斜めに向く
+      return this.place(x, z, Math.atan2(x - r.x, z - r.z) + 0.5);
+    }
   }
 
   turn(yaw: number, pitch: number): void {
+    this.rest = 0;
+    if (this.seat) this.look += yaw;
     this.yaw += yaw;
     this.pitch = clamp(this.pitch + pitch, -1.25, 1.35);
   }
 
   /** 地球の約0.38倍の重力で跳ぶ */
   jump(): void {
+    if (this.seat) return;
     if (this.lift === 0) this.vy = this.indoors ? 1.2 : 3.2;
   }
 
@@ -61,6 +91,7 @@ export class Walk {
   step(dt: number): void {
     this.clock += dt;
     this.dim = Math.max(0, this.dim - dt / 0.7);
+    if (this.seat) return this.ride(dt);
     this.yaw += this.input.turn * dt * 1.6;
     const n = Math.max(1, Math.hypot(this.input.x, this.input.y));
     const speed = this.indoors ? 1.1 : this.input.run ? 5.6 : 2.6;
@@ -88,9 +119,24 @@ export class Walk {
     }
   }
 
+  private ride(dt: number): void {
+    const { rover: r, input: i, ground: g } = this;
+    r.step(dt, i.y, i.x - i.turn, (x, z, w) => !!g?.solid(x, z, w) || this.people.some(([a, b]) => Math.hypot(a - x, b - z) < w + 0.4));
+    this.x = r.x;
+    this.z = r.z;
+    // 走っているあいだは、見回したあと、ひとりでに前を向く
+    this.rest += dt;
+    if (this.rest > 2.5 && Math.abs(r.speed) > 1) {
+      const k = Math.exp(-dt * 1.5);
+      this.look = Math.atan2(Math.sin(this.look), Math.cos(this.look)) * k;
+      this.pitch *= k;
+    }
+    this.yaw = r.yaw + this.look;
+  }
+
   /** 壁に当たったら、沿って滑る */
   private slide(dx: number, dz: number): void {
-    const free = (x: number, z: number) => !this.ground?.solid(x, z);
+    const free = (x: number, z: number) => !this.ground?.solid(x, z) && !this.rover.covers(x, z);
     // 何かの中に入ってしまったときは、出られるようにする
     const stuck = !free(this.x, this.z);
     if (stuck || free(this.x + dx, this.z)) this.x += dx;

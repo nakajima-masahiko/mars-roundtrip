@@ -41,4 +41,36 @@ describe('基地を歩く', () => {
     expect(air).toBeCloseTo((2 * 3.2) / GRAVITY, 1);
     expect(w.lift).toBe(0);
   });
+
+  it('探査車に乗って進み、曲がり、降りる', () => {
+    const w = new Walk();
+    w.ground = flat();
+    w.rover.park(0, 0, 0);
+    w.board('chase');
+    w.input.y = 1;
+    run(w, 4);
+    expect(w.rover.z).toBeLessThan(-15);
+    expect(Math.abs(w.rover.x)).toBeLessThan(0.01);
+    w.input.x = 1;
+    run(w, 3);
+    // 右へ曲がる
+    expect(w.rover.x).toBeGreaterThan(3);
+    w.input.x = w.input.y = 0;
+    run(w, 3);
+    expect(w.rover.speed).toBe(0);
+    w.alight();
+    expect(w.seat).toBeNull();
+    expect(w.rover.covers(w.x, w.z)).toBe(false);
+  });
+
+  it('探査車は、岩や建物の手前で止まる', () => {
+    const w = new Walk();
+    w.ground = { height: () => 0, solid: (_x, z, r = 0.4) => z - r < -20 };
+    w.rover.park(0, 0, 0);
+    w.board('cab');
+    w.input.y = 1;
+    run(w, 8);
+    expect(w.rover.z).toBeGreaterThan(-17);
+    expect(w.rover.z).toBeLessThan(-15);
+  });
 });

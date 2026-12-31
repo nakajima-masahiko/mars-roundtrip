@@ -125,7 +125,7 @@ test('スマートフォンで、端末を傾けて見回せる', async ({ brows
 });
 
 test('火星の基地を歩いて、旅に戻れる', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const errors = watch(page);
   // 操作部が並ぶ、横向きのスマートフォンほどの広さで確かめる
   await page.setViewportSize({ width: 640, height: 320 });
@@ -145,6 +145,15 @@ test('火星の基地を歩いて、旅に戻れる', async ({ page }) => {
     await page.locator('#spots button', { hasText: name }).click();
     expect((await at()).free, name).toBe(true);
   }
+  // 探査車に乗って走り、降りる
+  await page.locator('#board').click();
+  await page.keyboard.down('w');
+  await expect.poll(() => page.evaluate(() => (window as any).__app.walk.rover.speed), { timeout: 20_000 }).toBeGreaterThan(1);
+  await page.keyboard.up('w');
+  await page.locator('#ride button', { hasText: '運転席から見る' }).click();
+  await page.locator('#ride button', { hasText: '降りる' }).click();
+  expect(await page.evaluate(() => (window as any).__app.walk.seat)).toBeNull();
+  expect((await at()).free).toBe(true);
   await page.locator('#leave').click();
   await expect(page.locator('#stroll')).toBeHidden();
   await expect(page.locator('#play')).toBeVisible();

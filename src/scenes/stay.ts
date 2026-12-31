@@ -1,11 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { Fn, float, uv, vec3, vec4 } from 'three/tsl';
-import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
+import { breathe, clamp, ease, lerp, ramp, smooth, track } from '../core/math';
 import type { Ground, Walk } from '../core/walk';
 import { DISH, GREENHOUSE, type Astronaut } from '../objects/base';
 import type { Crew } from '../objects/crew';
 import { environment } from '../objects/env';
 import { Tag } from '../objects/label';
+import { Beam } from '../objects/beam';
+import { Dash } from '../objects/dash';
 import { Footing } from '../objects/footing';
 import { Lounge } from '../objects/lounge';
 import { PAD } from '../objects/terrain';
@@ -86,7 +88,11 @@ export class StayScene extends TourScene {
   /** 探査車の道のり。基地の南をゆるく曲がる */
   private drive(site: MarsSite, u: number): void {
     const at = (s: number) => new THREE.Vector3(-20 + s, 0, 62 + 13 * Math.sin(s * 0.035) - s * 0.12);
-    const p = at(u), q = at(u + 1.5);
+    this.settle(site, at(u), at(u + 1.5), u);
+  }
+
+  /** 探査車を p に置いて q へ向け、地面の傾きに合わせる。roll は走った道のり */
+  private settle(site: MarsSite, p: THREE.Vector3, q: THREE.Vector3, roll: number, steer = 0): void {
     const g = site.rover.group;
     p.y = site.field.at(p.x, p.z);
     q.y = site.field.at(q.x, q.z);
@@ -95,7 +101,8 @@ export class StayScene extends TourScene {
     const side = new THREE.Vector3().crossVectors(n, f).normalize();
     g.position.copy(p);
     g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, n, new THREE.Vector3().crossVectors(side, n)));
-    for (const w of site.rover.wheels) w.rotation.x = u / 0.65;
+    // 車輪は、左右それぞれ後ろ、中、前の順
+    site.rover.wheels.forEach((w, i) => w.rotation.set(roll / 0.65, (i % 3 - 1) * -steer, 0, 'YXZ'));
   }
 
   /** いまの狙いを、太陽の方角へ k だけ寄せた点。縦長の画面で太陽を切らないために使う */
@@ -191,15 +198,7 @@ export class StayScene extends TourScene {
     g.position.copy(p);
     g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, n, new THREE.Vector3().crossVectors(side, n)));
     for (const w of site.rover.wheels) w.rotation.x = x / 0.65;
-    // 運転席の二人
-    g.updateMatrixWorld();
-    site.gardeners.forEach((c, i) => {
-      c.group.visible = true;
-      c.group.position.copy(g.localToWorld(new THREE.Vector3(i ? -0.5 : 0.5, 1.17, 1.62)));
-      c.group.quaternion.copy(g.quaternion);
-      c.sit(t + i * 3);
-    });
-    site.harvest.tomato.visible = site.harvest.basket.visible = false;
+    this.crewOf(site, t);
     site.trail.mesh.visible = true;
     site.trail.gain.value = 1;
     site.crew[0]!.group.visible = false;
@@ -211,6 +210,33 @@ export class StayScene extends TourScene {
     s.breadth = 0.2;
     s.fov = lerp(28, 35, ease(v));
     s.exposure = 1.25;
+  }
+
+  /** 運転席の二人。alone なら、運転する人の席は空けておく */
+  private crewOf(site: MarsSite, t: number, alone = false): void {
+    const g = site.rover.group;
+    g.updateMatrixWorld();
+    site.gardeners.forEach((c, i) => {
+      c.group.visible = !(alone && i === 0);
+      c.group.position.copy(g.localToWorld(new THREE.Vector3(i ? -0.5 : 0.5, 1.17, 1.62)));
+      c.group.quaternion.copy(g.quaternion);
+      c.sit(t + i * 3);
+    });
+    site.harvest.tomato.visible = site.harvest.basket.visible = false;
+  }
+
+  /** 運転できる探査車を、いまの位置に置く */
+  private motor(site: MarsSite, w: Walk): void {
+    const r = w.rover, ahead = 1.5;
+    if (!Number.isFinite(r.x)) r.park(0, 68, -Math.PI / 2 + 0.2);
+    this.settle(site, new THREE.Vector3(r.x, 0, r.z), new THREE.Vector3(r.x - Math.sin(r.yaw) * ahead, 0, r.z - Math.cos(r.yaw) * ahead), r.roll, r.steer);
+    this.dash.mesh.visible = w.seat !== null;
+    this.dash.show(r.speed, r.yaw, Math.hypot(r.x - 2, r.z - 3));
+    const pace = smooth(r.speed, 1, 7);
+    site.trail.mesh.visible = pace > 0;
+    // 砂ぼこりは自分で光らないので、暗い時間は薄くする
+    site.trail.gain.value = pace * { morning: 1, evening: 0.45, night: 0.1 }[w.hour];
+    site.trail.time.value = w.clock;
   }
 
   /** 筒形の氷を、日の光にかざす */
@@ -237,6 +263,8 @@ export class StayScene extends TourScene {
   /** 見回りの人が歩いた時間と、最後に描いた時刻 */
   private patrol = 0;
   private seen = 0;
+  private readonly dash = new Dash();
+  private readonly beam = new Beam();
   private footing: Promise<Ground> | undefined;
 
   /** 自分で歩くときの足場を用意する。建物の形から、通れない場所を調べる */
@@ -249,17 +277,19 @@ export class StayScene extends TourScene {
   private async survey(): Promise<Ground> {
     const { site } = this, f = site.field;
     this.update(16);
-    const map = new Footing({ x0: -95, z0: -125, x1: 200, z1: 120 });
+    const map = new Footing({ x0: -170, z0: -140, x1: 210, z1: 170 });
     const at = (x: number, z: number) => f.at(x, z);
-    for (const o of [site.base.group, site.rover.group, site.lander.body]) await map.trace(o, at);
+    for (const o of [site.base.group, site.lander.body]) await map.trace(o, at);
     map.rocks(site.rocks);
+    site.rover.group.add(this.dash.mesh);
+    site.scene.add(this.beam.mesh);
     const aisle = f.at(GREENHOUSE.x, GREENHOUSE.z) + 0.28;
     const inside = (z: number) => Math.abs(z - GREENHOUSE.z) < 4;
     const within = (x: number, z: number) => Math.abs(x - GREENHOUSE.x + 4) < GREENHOUSE.length / 2 && inside(z);
     return {
       height: (x, z) => within(x, z) ? aisle : Math.hypot(x - PAD.x, z - PAD.z) < PAD.r + 0.4 ? Math.max(site.padY, f.at(x, z)) : f.at(x, z),
       // 温室の中では、通路だけを歩ける
-      solid: (x, z) => within(x, z) ? Math.abs(z - GREENHOUSE.z) > 0.24 || Math.abs(x - GREENHOUSE.x + 4) > GREENHOUSE.length / 2 - 1.6 : map.solid(x, z),
+      solid: (x, z, r) => r === undefined && within(x, z) ? Math.abs(z - GREENHOUSE.z) > 0.24 || Math.abs(x - GREENHOUSE.x + 4) > GREENHOUSE.length / 2 - 1.6 : map.solid(x, z, r),
     };
   }
 
@@ -273,26 +303,26 @@ export class StayScene extends TourScene {
     site.air.set(el, az, 0, new THREE.Vector3(Math.round(w.x / 4) * 4, 0, Math.round(w.z / 4) * 4));
     // 夜は、目が慣れたときのように、足もとをほのかに見せる
     if (w.hour === 'night') site.air.fill.intensity *= 5;
-    this.drive(site, 20);
-    site.trail.mesh.visible = false;
+    this.motor(site, w);
     site.base.setDrill(c);
     // 見回りの一人は、歩く人が近くに来ると立ち止まる
     const post = (a: number) => [13 + Math.cos(a) * 7, 32 + Math.sin(a) * 7] as const;
     const close = (x: number, z: number, r: number) => w.indoors ? 0 : 1 - smooth(Math.hypot(w.x - x, w.z - z), r * 0.75, r);
-    this.patrol += Math.min(0.1, Math.max(0, c - this.seen)) * (1 - close(...post(this.patrol * 0.14), 6.5));
+    this.patrol += Math.min(0.1, Math.max(0, c - this.seen)) * (1 - close(...post(this.patrol * 0.14), w.seat ? 13 : 6.5));
     this.seen = c;
-    const a = this.patrol * 0.14, halt = close(...post(a), 6.5);
+    const a = this.patrol * 0.14, halt = close(...post(a), w.seat ? 13 : 6.5);
     this.stand(site, 0, ...post(a), -a, this.patrol * 2.7, 0.7 * (1 - halt));
     this.stand(site, 1, 57.5, 57.4, 2.6, Math.sin(c * 1.4), 0.35);
     this.stand(site, 2, -39.5, -20.5, -1.6, Math.sin(c * 0.3) * 0.4, 0.15);
     // こちらを向いて、手を振る
     for (const i of [0, 1, 2]) {
-      const { group } = site.crew[i]!, p = group.position, k = i ? close(p.x, p.z, 9) : halt;
+      const { group } = site.crew[i]!, p = group.position, k = i ? close(p.x, p.z, w.seat ? 20 : 9) : halt;
       if (k <= 0) continue;
       const to = Math.atan2(w.x - p.x, w.z - p.z) - group.rotation.y;
       group.rotation.y += Math.atan2(Math.sin(to), Math.cos(to)) * k;
       site.crew[i]!.wave(c, k * smooth(Math.sin(c * 0.5), -0.5, 0.1));
     }
+    w.people = site.crew.slice(0, 3).map((m) => [m.group.position.x, m.group.position.z] as const);
     const [g0, g1] = site.gardeners as [Crew, Crew], gy = f.at(GREENHOUSE.x, GREENHOUSE.z) + 0.28;
     g0.group.visible = g1.group.visible = site.harvest.tomato.visible = site.harvest.basket.visible = true;
     g0.group.position.set(GREENHOUSE.x - 5, gy, GREENHOUSE.z + 0.06);
@@ -301,10 +331,14 @@ export class StayScene extends TourScene {
     g1.group.position.set(GREENHOUSE.x - 11, gy, GREENHOUSE.z + 0.05);
     g1.group.rotation.set(0, Math.PI, 0);
     g1.tend(c);
+    if (w.seat) this.crewOf(site, c, w.seat === 'cab');
     this.devil(site, 0, c, -1080 + ((c * 6) % 900), -470, w.hour === 'morning' ? 1 : 0);
     this.devil(site, 1, c, -1500 + ((c * 5) % 1200), -1250, w.hour === 'morning' ? 0.8 : 0);
     site.drone.fly((t, out) => void out.set(4 + 44 * Math.cos(t * 0.11), 15 + 1.5 * Math.sin(t * 0.23), 18 + 34 * Math.sin(t * 0.11)), c);
     const night = w.hour === 'night' ? 1 : 0, dusk = w.hour === 'evening' ? 1 : 0;
+    const lamp = night ? 12 : dusk ? 1.8 : 0, high = (x: number, z: number) => f.at(x, z);
+    if (w.seat) this.beam.aim(w.x - Math.sin(w.rover.yaw) * 3, w.z - Math.cos(w.rover.yaw) * 3, w.rover.yaw, lamp, 46, 1.3, 16, high);
+    else if (!w.indoors) this.beam.aim(w.x, w.z, w.yaw + w.lean, lamp * 0.45, 15, 0.6, 5, high);
     site.sky.brightness.value = night;
     site.scene.environmentIntensity = night ? 0.09 : dusk ? 0.24 : 0.4;
     site.evening.visible = night > 0;
@@ -326,7 +360,22 @@ export class StayScene extends TourScene {
     s.fade = w.dim * w.dim * (3 - 2 * w.dim);
     s.exposure = w.indoors ? (night ? 1.1 : 0.85) : night ? 2 : dusk ? 1.3 : 0.95;
     s.bloom = 0.3;
-    s.target.set(-Math.sin(w.yaw) * Math.cos(w.pitch), Math.sin(w.pitch), -Math.cos(w.yaw) * Math.cos(w.pitch)).add(eye);
+    const facing = (yaw: number, pitch: number) => s.target.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+    if (w.seat === 'cab') {
+      // 車体の傾きも一緒に感じるように、車の向きを基準に見る
+      const g = site.rover.group;
+      eye.copy(g.localToWorld(new THREE.Vector3(0.5, 2.42, 1.6)));
+      s.target.set(Math.sin(w.look) * Math.cos(w.pitch - 0.1), Math.sin(w.pitch - 0.1), Math.cos(w.look) * Math.cos(w.pitch - 0.1)).applyQuaternion(g.quaternion).add(eye);
+      s.fov = 62;
+    } else if (w.seat) {
+      const r = w.rover, back = clamp(w.pitch - 0.24, -1.2, 0.05);
+      const hub = new THREE.Vector3(r.x, f.at(r.x, r.z) + 2.6, r.z);
+      facing(r.trail + w.look, back);
+      eye.copy(hub).addScaledVector(s.target, -11);
+      eye.y = Math.max(eye.y, f.at(eye.x, eye.z) + 1);
+      s.target.copy(hub);
+      s.fov = 50;
+    } else facing(w.yaw, w.pitch).add(eye);
     return s;
   }
 
@@ -348,6 +397,7 @@ export class StayScene extends TourScene {
     for (const d of site.devils) d.mesh.visible = false;
     site.drone.group.visible = false;
     site.core.visible = false;
+    this.dash.mesh.visible = this.beam.mesh.visible = false;
     this.indoors = t >= INDOORS && t < 90;
     let fade = 0;
     for (const c of [0, STEP, 22, GARDEN, 38, CORE, 56, DRIVE, 74, INDOORS, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
