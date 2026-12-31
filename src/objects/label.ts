@@ -12,8 +12,9 @@ export class Tag {
     const mat = new THREE.SpriteNodeMaterial({ map: label(text, { w, h: 96, color, font: '500 60px "Hiragino Sans","Noto Sans JP","Noto Sans CJK JP",sans-serif' }), transparent: true, depthTest: false, depthWrite: false });
     this.sprite = new THREE.Sprite(mat);
     this.sprite.renderOrder = 20;
-    // 文字の板には左右に少し余白がある
-    const [x, y] = { above: [0.5, -0.35], below: [0.5, 1.4], left: [1.12, 0.35], right: [-0.12, 0.35] }[place] as [number, number];
+    // 文字の板には左右に余白があるので、その分を詰める
+    const side = ((w - text.length * 60) / 2 - 20) / w;
+    const [x, y] = { above: [0.5, -0.35], below: [0.5, 1.4], left: [1 - side, 0.42], right: [side, 0.42] }[place] as [number, number];
     this.sprite.center.set(x, y);
   }
 
