@@ -107,6 +107,22 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
       };
     },
   });
+  // 噴射に押されて、地面を這うように広がる砂の波
+  const roll = new Particles({
+    count: n(300), seed: 9, color: [0.72, 0.45, 0.265], opacity: 0.8, ground: padY - 0.2, clock: blast.time, strength: blast.gain, relief: 2.4,
+    motion: (r: any, time: any) => {
+      const life = time.mul(0.5).add(r.x).fract();
+      const a = r.y.mul(Math.PI * 2);
+      const dist = life.pow(0.65).mul(r.z.mul(26).add(44)).add(5);
+      const size = life.mul(r.w.mul(4.2).add(2.4)).add(1);
+      return {
+        position: vec3(a.cos().mul(dist).add(PAD.x), size.mul(0.42).add(life.mul(r.w).mul(2.2)).add(padY), a.sin().mul(dist).add(PAD.z)),
+        size,
+        alpha: life.smoothstep(0, 0.06).mul(life.oneMinus().pow(0.9)),
+      };
+    },
+  });
+  blast.mesh.add(roll.mesh);
   const storm = new Particles({
     count: n(420), seed: 6, color: [0.24, 0.125, 0.06], opacity: 0.4, ground: 0,
     motion: (r: any, time: any) => {
