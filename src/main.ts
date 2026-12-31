@@ -108,7 +108,10 @@ async function boot(): Promise<void> {
   const resume = Number(memory.get('resume') ?? q.get('t') ?? NaN);
   memory.set('resume', null);
   if (Number.isFinite(resume)) app.seek(resume);
-  else app.time = shot ? 0 : INTRO_TIME;
+  else {
+    app.time = shot ? 0 : INTRO_TIME;
+    app.view.aside = !shot;
+  }
   app.start(shot);
   if (shot) return;
   await app.prepare(app.sceneId);

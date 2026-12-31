@@ -28,6 +28,8 @@ export class UI {
   private caption = '';
   private lastInput = 0;
   private hudKey = '';
+  private titled = -1;
+  private waitFrom = 0;
   private hideAll = false;
   private segments: HTMLElement[] = [];
   private started = false;
@@ -134,6 +136,7 @@ export class UI {
 
   begin(at?: number): void {
     this.started = true;
+    this.app.view.aside = false;
     $('intro').classList.add('gone');
     $('intro').setAttribute('inert', '');
     $('hud').hidden = $('bar').hidden = false;
@@ -186,6 +189,23 @@ export class UI {
     const quiet = this.hideAll || ended || (app.playing && performance.now() - this.lastInput > 4200);
     document.body.classList.toggle('quiet', quiet);
     $('recenter').hidden = !app.view.moved;
+
+    // 場面の始まりに、題と日付を出す
+    const show = !app.waiting && !ended && !this.hideAll && p.local > 0.7 && p.local < 4.6 ? p.index : -1;
+    if (show !== this.titled) {
+      this.titled = show;
+      const el = $('title');
+      el.classList.toggle('on', show >= 0);
+      if (show >= 0) {
+        const at = telemetry(day).date;
+        el.querySelector('b')!.textContent = p.chapter.title;
+        el.querySelector('span')!.textContent = `${at.getUTCFullYear()}年${at.getUTCMonth() + 1}月${at.getUTCDate()}日`;
+      }
+    }
+    // 通信が遅いときは、待っていることを伝える
+    if (!app.waiting) this.waitFrom = 0;
+    else this.waitFrom ||= performance.now();
+    $('wait').hidden = !this.waitFrom || performance.now() - this.waitFrom < 500;
 
     const cap = captionAt(p)?.text ?? '';
     if (cap !== this.caption) {

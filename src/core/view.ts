@@ -11,6 +11,9 @@ export class ViewControl {
   private cut = -1;
   private pointers = new Map<number, { x: number; y: number }>();
   private pinch = 0;
+  /** 開始前の画面で、題字の場所を空けるために絵をずらす */
+  aside = false;
+  private shift = 0;
   onGrab: () => void = () => {};
 
   constructor(el: HTMLElement) {
@@ -70,7 +73,7 @@ export class ViewControl {
 
   /** 視点が変わったかどうかを見分けるための文字列 */
   get stamp(): string {
-    return `${this.yaw.toFixed(4)},${this.pitch.toFixed(4)},${this.zoom.toFixed(4)}`;
+    return `${this.shift.toFixed(4)},${this.yaw.toFixed(4)},${this.pitch.toFixed(4)},${this.zoom.toFixed(4)}`;
   }
 
   get moved(): boolean {
@@ -130,6 +133,12 @@ export class ViewControl {
     camera.lookAt(target);
     camera.fov = Math.min(110, fov);
     camera.aspect = aspect;
+    this.shift += ((this.aside ? 1 : 0) - this.shift) * (dt > 0 && !this.aside ? 1 - Math.exp(-dt * 1.6) : 1);
+    if (this.shift > 0.002) {
+      const [x, y] = aspect > 1.1 ? [-0.17, 0] : [0, 0.17];
+      const w = aspect * 1000;
+      camera.setViewOffset(w, 1000, x * w * this.shift, y * 1000 * this.shift, w, 1000);
+    } else if (camera.view) camera.clearViewOffset();
     camera.near = shot.near;
     camera.far = shot.far;
     camera.updateProjectionMatrix();
