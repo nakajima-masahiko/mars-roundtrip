@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { Fn, float, fwidth, mix, mx_noise_float, positionLocal, select, smoothstep, vec2, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { foil, hullPanels, solarCells } from './surfaces';
 
@@ -32,6 +33,27 @@ export type MatName = keyof Materials;
 
 let cache: Materials | undefined;
 
+/** 六角のタイルを敷きつめた耐熱面。軸は z 方向 */
+function heatTiles(): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ metalness: 0.05, roughness: 0.9 });
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  m.colorNode = Fn(() => {
+    const p: any = (positionLocal as any).xy.div(0.32).add(400);
+    const r: any = vec2(1, 1.7320508), h: any = r.mul(0.5);
+    const a: any = p.mod(r).sub(h), b: any = p.sub(h).mod(r).sub(h);
+    const g: any = select(a.dot(a).lessThan(b.dot(b)), a, b).toVar();
+    const d: any = g.abs().dot(vec2(0.5, 0.8660254)).max(g.x.abs());
+    const id: any = p.sub(g);
+    const tone: any = mx_noise_float(id.mul(3.7)).mul(0.32).add(mx_noise_float((positionLocal as any).mul(1.1)).mul(0.35)).add(1);
+    const wide: any = fwidth(p.x).add(fwidth(p.y));
+    // 遠くでは目地をぼかして、ちらつきを防ぐ
+    const gap: any = smoothstep(float(0.45).sub(wide), float(0.49), d).mul(smoothstep(0.5, 0.12, wide));
+    return mix(vec3(0.042, 0.03, 0.024).mul(tone), vec3(0.012, 0.009, 0.008), gap);
+  })();
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+  return m;
+}
+
 export function materials(): Materials {
   if (cache) return cache;
   const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardNodeMaterial(p);
@@ -53,7 +75,7 @@ export function materials(): Materials {
     window: std({ color: 0x05070a, metalness: 0.2, roughness: 0.12, emissive: 0xffd2a0, emissiveIntensity: 1.1 }),
     lamp: std({ color: 0xffffff, emissive: 0xfff2dc, emissiveIntensity: 7 }),
     accent: std({ color: 0xc8552b, metalness: 0.1, roughness: 0.6 }),
-    heat: std({ color: 0x2a211d, metalness: 0.05, roughness: 0.92, normalMap: white.normalMap, normalScale: n(0.5) }),
+    heat: heatTiles(),
     glass: new THREE.MeshPhysicalNodeMaterial({ color: 0xcfe6ea, metalness: 0, roughness: 0.08, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }),
     fabric: std({ color: 0xd8d2c6, metalness: 0, roughness: 0.93, normalMap: crumple, normalScale: n(0.35) }),
     rubber: std({ color: 0x26241f, metalness: 0.35, roughness: 0.75 }),

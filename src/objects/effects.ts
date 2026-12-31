@@ -50,6 +50,8 @@ export class SunDisc {
 }
 
 export interface PlumeSpec {
+  /** 噴射口の内側を光らせるときの、奥行きとのどの半径 */
+  bell?: { depth: number; throat: number };
   r0: number;
   r1: number;
   length: number;
@@ -94,6 +96,24 @@ export class Plume {
       const m = new THREE.Mesh(g, mat);
       m.renderOrder = 5;
       m.frustumCulled = false;
+      this.group.add(m);
+    }
+    if (s.bell) {
+      // 噴射口の内側にたまる、のどに近いほど明るいガス
+      const { depth, throat } = s.bell;
+      const pts: THREE.Vector2[] = [];
+      for (let i = 0; i <= 14; i++) pts.push(new THREE.Vector2((throat + (s.r0 * 1.1 - throat) * Math.pow(i / 14, 0.62)) * 0.94, depth * (1 - i / 14)));
+      const g = new THREE.LatheGeometry(pts, 40);
+      g.rotateX(Math.PI / 2);
+      const mat = new THREE.NodeMaterial();
+      mat.transparent = true;
+      mat.blending = THREE.AdditiveBlending;
+      mat.depthWrite = false;
+      mat.side = THREE.DoubleSide;
+      const k: N = (positionLocal as N).z.div(depth).clamp(0, 1);
+      mat.colorNode = vec4(mix(vec3(...s.edge).mul(0.9), vec3(...s.core).mul(4.5), k.pow(1.7)).mul(k.mul(0.8).add(0.2)).mul(this.power), 1);
+      const m = new THREE.Mesh(g, mat);
+      m.renderOrder = 4;
       this.group.add(m);
     }
   }
@@ -215,9 +235,11 @@ export class EntryGlow {
         // 外側の層は正面では消し、輪に見えないようにする
         const only: N = i ? smoothstep(0.2 * radius, -1.7 * radius, p.z) : float(1);
         const streak: N = n.mul(1.5).add(0.62).max(0);
-        const body: N = back.oneMinus().pow(1.7).mul(mix(streak, float(1), front.mul(0.75)));
+        // 耐熱面では中央をおさえ、縁へ向かって明るくする
+        const rim: N = p.xy.div(R).dot(p.xy.div(R)).mul(0.5).add(0.12);
+        const body: N = back.oneMinus().pow(1.7).mul(mix(streak, float(1), front.mul(0.94)));
         const c: N = mix(vec3(...cool), vec3(...hot), front.mul(0.85).add(back.oneMinus().pow(5).mul(0.35)).clamp(0, 1));
-        return vec4(c.mul(body).mul(facing).mul(front.mul(0.35).add(0.75)).mul(l.gain).mul(only).mul(this.power), 1);
+        return vec4(c.mul(body).mul(facing).mul(front.mul(0.35).add(0.75)).mul(mix(float(1), rim, front)).mul(l.gain).mul(only).mul(this.power), 1);
       })();
       const m = new THREE.Mesh(g, mat);
       m.renderOrder = 7 + i;

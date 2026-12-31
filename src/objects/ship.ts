@@ -191,7 +191,7 @@ function buildCore(): THREE.Group {
     }
     k.add('nozzle', latheGeo(bell, 44), { at: [x, y, 0] });
     for (const u of [0.25, 0.5, 0.78, 1]) {
-      const R = 0.64 + 2.35 * Math.pow(u, 0.62), z = -51 - u * 7.6;
+      const R = 0.7 + 2.35 * Math.pow(u, 0.62), z = -51 - u * 7.6;
       k.add('metal', latheGeo([[R, z - 0.1], [R + 0.12, z - 0.1], [R + 0.12, z + 0.1], [R, z + 0.1]], 44), { at: [x, y, 0] });
     }
     for (let j = 0; j < 3; j++) {
