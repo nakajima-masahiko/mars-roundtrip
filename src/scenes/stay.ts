@@ -1,8 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { Fn, float, uv, vec3, vec4 } from 'three/tsl';
-import { ease, lerp, ramp, smooth, track } from '../core/math';
+import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
 import { DISH, GREENHOUSE, type Astronaut } from '../objects/base';
+import { environment } from '../objects/env';
 import { Tag } from '../objects/label';
+import { Lounge } from '../objects/lounge';
 import { PAD } from '../objects/terrain';
 import { LADDER, LANDER_FOOT } from '../objects/vehicles';
 import { marsSite, restHeight, type MarsSite } from './site';
@@ -12,6 +14,8 @@ import { TourScene, type Shot } from './types';
 
 /** 最初の一歩の長さ */
 const STEP = 10;
+/** 砂嵐の途中で、部屋の中へ切り替える時刻 */
+const INDOORS = 81.5;
 
 /** 明るい星。芯と、うすいにじみ */
 function glint(color: [number, number, number], halo: number): THREE.Sprite {
@@ -36,6 +40,9 @@ const EARTH_DIR = new THREE.Vector3().setFromSphericalCoords(1, (90 - 25) * THRE
 /** 場面6: 火星滞在。基地の朝、温室、氷の採掘、合の通信、砂嵐、青い夕焼け */
 export class StayScene extends TourScene {
   private site!: MarsSite;
+  private lounge!: Lounge;
+  private readonly inside = new THREE.Scene();
+  private indoors = false;
   private readonly earth = glint([1.5, 2.3, 4.2], 0.06);
   private readonly moon = glint([0.5, 0.5, 0.5], 0);
   private readonly earthTag = new Tag('地球', 0.034, '#bcd6ff', 'right');
@@ -43,14 +50,20 @@ export class StayScene extends TourScene {
   async load(): Promise<void> {
     this.site = await marsSite(this.ctx);
     this.site.evening.add(this.earth, this.moon, this.earthTag.sprite);
+    await breathe();
+    this.lounge = await Lounge.create();
+    await breathe();
+    this.inside.add(this.lounge.group);
+    this.inside.environment = environment(this.ctx.renderer, { sun: new THREE.Vector3(0, 1, 0), sunPower: 0, space: [0.3, 0.22, 0.15], planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.1, planetColor: [0.2, 0.12, 0.07] });
+    this.inside.environmentIntensity = 0.32;
   }
 
   override get views(): THREE.Scene[] {
-    return [this.site.scene];
+    return [this.site.scene, this.inside];
   }
 
   override get active(): THREE.Scene {
-    return this.site.scene;
+    return this.indoors ? this.inside : this.site.scene;
   }
 
   private readonly camA = track([[0, 74, 21, 66], [12, 40, 13, 60], [22, 6, 9, 52]]);
@@ -149,8 +162,9 @@ export class StayScene extends TourScene {
     s.narrow = s.breadth = undefined;
     for (const d of site.devils) d.mesh.visible = false;
     site.drone.group.visible = false;
+    this.indoors = t >= INDOORS && t < 90;
     let fade = 0;
-    for (const c of [0, STEP, 22, 38, 56, 74, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
+    for (const c of [0, STEP, 22, 38, 56, 74, INDOORS, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
     s.fade = ease(fade);
 
     site.lander.body.visible = true;
@@ -253,6 +267,23 @@ export class StayScene extends TourScene {
       s.exposure = lerp(1.15, 1.35, k);
       s.bloom = 0.6;
       s.shake = 0.012;
+      if (this.indoors) {
+        const v = ramp(t, INDOORS, 90);
+        this.lounge.setTime(t);
+        s.cut = 7;
+        s.control = 'look';
+        s.floor = undefined;
+        s.breadth = 0.5;
+        s.narrow = new THREE.Vector3(0.42, 1.05, 0.8);
+        s.near = 0.05;
+        s.far = 60;
+        s.position.set(lerp(-0.75, -0.35, v), lerp(1.52, 1.42, v), lerp(-3.0, -2.5, v));
+        s.target.set(lerp(0.1, 0.15, v), 1.12, 0.8);
+        s.fov = 48;
+        s.exposure = 1.05;
+        s.bloom = 0.25;
+        s.shake = 0;
+      }
     } else {
       // 最後の夕暮れ
       const u = (t - 90) / 20;
@@ -297,6 +328,7 @@ export class StayScene extends TourScene {
   }
 
   override beforeRender(camera: THREE.PerspectiveCamera): void {
+    if (this.indoors) return;
     this.site.prepare(camera);
     if (this.site.evening.visible) this.earthTag.update(camera);
   }

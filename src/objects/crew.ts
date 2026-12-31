@@ -25,6 +25,12 @@ export interface Crew {
   dine(t: number, sip: number): void;
   /** 右手を高く上げて振る。amount が 0 で、手を縁に置く */
   wave(t: number, amount: number): void;
+  /** 腰かけて盤をのぞきこむ。move が 1 で、右手を盤へ伸ばす */
+  think(t: number, move: number): void;
+  /** 立って腕を組み、下を見る */
+  watch(t: number): void;
+  /** 腰かけて弦楽器を弾く */
+  play(t: number): void;
   /** 走る */
   run(phase: number): void;
   /** 右手。持ち物をここへ付ける */
@@ -164,6 +170,31 @@ export function createCrew(look: CrewLook): Crew {
       set(1, 0, 0.04, -0.5 - 2.35 * k, -0.9 + 0.65 * k, 0.35);
       arms[1]![0].rotation.z = 0.35 + k * (0.1 + 0.32 * Math.sin(t * 4.2));
       neck.rotation.set(-0.06 * k, 0.1 * Math.sin(t * 0.6), 0);
+    },
+    think(t, k) {
+      hips.position.set(0, -0.37, 0);
+      hips.rotation.set(0.2 + 0.1 * k + 0.01 * Math.sin(t * 1.1), 0, 0);
+      set(0, -1.62, 1.45, -0.62, -0.95, 0.12);
+      // 右手はあごの近く。指すときに盤へ伸びる
+      set(1, -1.62, 1.45, -0.75 - 0.45 * k, -1.95 + 1.35 * k, 0.05 - 0.2 * (1 - k));
+      neck.rotation.set(0.24 + 0.03 * Math.sin(t * 0.8), 0.05 * Math.sin(t * 0.5), 0.05 * (1 - k));
+    },
+    watch(t) {
+      hips.position.set(0, 0.004 * Math.sin(t * 1.4), 0);
+      hips.rotation.set(0.05, 0.05 * Math.sin(t * 0.4), 0);
+      set(0, 0.02, 0.05, -0.55, -1.5, 0.02);
+      set(1, -0.06, 0.05, -0.6, -1.45, 0.02);
+      arms[0]![1].rotation.set(-1.5, 0, 0.75);
+      arms[1]![1].rotation.set(-1.45, 0, -0.75);
+      neck.rotation.set(0.32, 0.1 * Math.sin(t * 0.45), 0);
+    },
+    play(t) {
+      hips.position.set(0, -0.37, 0);
+      hips.rotation.set(0.1, 0.05 * Math.sin(t * 0.8), 0.02 * Math.sin(t * 1.6));
+      set(0, -1.5, 1.4, -0.3 + 0.05 * Math.sin(t * 6.4), -1.5 + 0.1 * Math.sin(t * 6.4), 0.1);
+      set(1, -1.62, 1.5, -0.75, -1.2 + 0.05 * Math.sin(t * 1.9), 0.3);
+      arms[0]![1].rotation.z = 0.7;
+      neck.rotation.set(0.2 + 0.04 * Math.sin(t * 1.6), 0.2, 0.06 * Math.sin(t * 0.8));
     },
     run(p) {
       for (const i of [0, 1]) {

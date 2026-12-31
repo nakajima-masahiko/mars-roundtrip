@@ -18,7 +18,8 @@ const span = (t: number, a: number, b: number, fadeIn = 1, fadeOut = 1) => smoot
 export function levels(t: number): Levels {
   const entryMars = span(t, 241, 257, 5, 2);
   const entryEarth = span(t, 484, 502, 5, 2);
-  const storm = span(t, 363, 380.5, 4, 1.5);
+  // 部屋の中では、嵐は壁ごしに遠く聞こえる
+  const storm = span(t, 363, 380.5, 4, 1.5) * (1 - 0.72 * span(t, 371.2, 380.6, 0.6, 0.6));
   const engine = Math.max(
     0.85 * span(t, 61.5, 83, 2.5, 2),
     0.6 * span(t, 214, 229, 1, 1.5),
@@ -32,7 +33,7 @@ export function levels(t: number): Levels {
     sea: span(t, 504, 541, 9, 0.5),
     hum: Math.max(0.8 * span(t, 129.5, 145.5, 1, 1), 0.3 * span(t, 0, 130, 4, 3), 0.3 * span(t, 145, 242, 2, 3), 0.25 * span(t, 422, 485, 2, 3),
       // 無人ヘリコプター、温室の送風、氷を掘る機械
-      0.16 * span(t, 290, 311, 3, 2),       0.22 * span(t, 312, 328, 1, 0.6), 0.5 * span(t, 328, 346, 1.2, 0.8),
+      0.16 * span(t, 300, 311, 1, 2),       0.22 * span(t, 312, 328, 1, 0.6), 0.5 * span(t, 328, 346, 1.2, 0.8),
       // 迎えの小舟
       0.3 * span(t, 522, 538.5, 6, 2)),
     music: 1 - 0.55 * Math.max(engine, entryMars, entryEarth) - 0.35 * storm,
@@ -48,6 +49,7 @@ const SECTIONS: { from: number; every: number; chords: number[][]; notes: number
   { from: 230, every: 8, chords: [[26, 38, 45, 50, 53], [34, 41, 46, 50, 57], [31, 38, 46, 50, 55], [33, 40, 45, 49, 52]], notes: [69, 74] },
   { from: 283, every: 11, chords: [[29, 41, 48, 52, 57], [36, 43, 52, 55, 59], [26, 38, 45, 53, 60], [34, 41, 50, 53, 57]], notes: [72, 76, 81, 79, 84, 77] },
   { from: 364, every: 8, chords: [[25, 37, 44, 49, 52], [33, 40, 45, 49, 56]], notes: [68] },
+  { from: 371.5, every: 4.25, chords: [[38, 45, 50, 54, 57], [43, 47, 50, 55, 59]], notes: [74, 78, 81] },
   { from: 380, every: 10, chords: [[29, 41, 48, 52, 57], [24, 36, 48, 55, 64], [34, 41, 50, 57, 60]], notes: [76, 81, 84, 79] },
   { from: 400, every: 8, chords: [[31, 43, 50, 55, 59], [28, 40, 47, 55, 59], [36, 43, 48, 55, 64], [38, 45, 50, 54, 62]], notes: [74, 79, 83, 86] },
   { from: 450, every: 9, chords: [[31, 43, 50, 57, 59], [36, 43, 52, 55, 62], [28, 40, 47, 55, 62], [38, 45, 50, 57, 62]], notes: [74, 79, 83, 81] },
@@ -66,6 +68,9 @@ export function harmony(t: number): { chord: number[]; key: string; notes: numbe
 
 /** 1回だけ鳴る音。[時刻, 種類] */
 const HITS: readonly (readonly [number, 'thump' | 'clunk' | 'splash'])[] = [[283.4, 'thump'], [441, 'clunk'], [474.2, 'clunk'], [502.6, 'thump'], [516, 'splash']];
+
+/** 談話室の弦楽器が鳴る時間 */
+const GUITAR = [371.8, 379.4] as const;
 
 const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
 
@@ -90,6 +95,7 @@ export class Sound {
   private g: Graph | null = null;
   private chordKey = '';
   private lastNote = -1;
+  private lastPluck = -1;
   private last = 0;
 
   toggle(): void {
@@ -246,7 +252,29 @@ export class Sound {
       const r = Math.abs(Math.sin(beat * 12.9898) * 43758.5453) % 1;
       if (r < 0.62 && l.music > 0.6) this.bell(hz(h.notes[Math.floor(r * 97) % h.notes.length]!), 0.07 + 0.06 * ((r * 13) % 1), now);
     }
+    // 談話室の弦楽器。和音を1音ずつ爪弾く
+    const pluck = t >= GUITAR[0] && t < GUITAR[1] ? Math.floor((t - GUITAR[0]) / 0.36) : -1;
+    if (pluck !== this.lastPluck) {
+      this.lastPluck = pluck;
+      if (pluck >= 0) this.pluck(hz(h.chord[[0, 2, 3, 4, 3, 2][pluck % 6]!]! + (pluck % 6 ? 12 : 0)), pluck % 6 ? 0.1 : 0.15, now);
+    }
     if (t > from && t - from < 0.5) for (const [at, kind] of HITS) if (from < at && t >= at) this.hit(kind, now);
+  }
+
+  private pluck(f: number, v: number, now: number): void {
+    const { ctx, music } = this.g!;
+    const o = ctx.createOscillator(), e = ctx.createGain(), low = ctx.createBiquadFilter();
+    o.type = 'sawtooth';
+    o.frequency.value = f;
+    low.type = 'lowpass';
+    low.frequency.setValueAtTime(f * 7, now);
+    low.frequency.exponentialRampToValueAtTime(f * 1.6, now + 0.5);
+    e.gain.setValueAtTime(0, now);
+    e.gain.linearRampToValueAtTime(v, now + 0.006);
+    e.gain.exponentialRampToValueAtTime(1e-4, now + 1.5);
+    o.connect(low).connect(e).connect(music);
+    o.start(now);
+    o.stop(now + 1.5);
   }
 
   private bell(f: number, v: number, now: number): void {
