@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { Shot } from '../scenes/types';
 import { clamp, lerp } from './math';
+import { Tilt } from './tilt';
 
 /** 自動カメラに、利用者の視点操作を重ねる */
 export class ViewControl {
@@ -14,6 +15,8 @@ export class ViewControl {
   /** 開始前の画面で、題字の場所を空けるために絵をずらす */
   aside = false;
   private shift = 0;
+  /** 端末の傾き */
+  readonly tilt = new Tilt();
   onGrab: () => void = () => {};
 
   constructor(el: HTMLElement) {
@@ -73,7 +76,7 @@ export class ViewControl {
 
   /** 視点が変わったかどうかを見分けるための文字列 */
   get stamp(): string {
-    return `${this.shift.toFixed(4)},${this.yaw.toFixed(4)},${this.pitch.toFixed(4)},${this.zoom.toFixed(4)}`;
+    return `${this.shift.toFixed(4)},${this.yaw.toFixed(4)},${this.pitch.toFixed(4)},${this.zoom.toFixed(4)},${this.tilt.yaw.toFixed(3)},${this.tilt.pitch.toFixed(3)}`;
   }
 
   get moved(): boolean {
@@ -112,11 +115,18 @@ export class ViewControl {
     const q = new THREE.Quaternion().setFromUnitVectors(basisY, new THREE.Vector3(0, 1, 0));
     const s = new THREE.Spherical().setFromVector3(offset.applyQuaternion(q));
     const base = Math.PI / 2 - s.phi;
-    this.pitch = clamp(this.pitch, shot.pitch[0] - base, shot.pitch[1] - base);
+    // 見回す場面では、指でつかんだ景色が指についてくるように、向きを逆にする
+    const hand = shot.control === 'look' ? -1 : 1;
+    const [lo, hi] = [shot.pitch[0] - base, shot.pitch[1] - base];
+    this.pitch = hand * clamp(hand * this.pitch, lo, hi);
+    this.tilt.update(dt);
+    const lean = shot.control === 'look' ? 1 : 0.7;
+    const turn = hand * this.yaw + lean * this.tilt.yaw;
+    const rise = clamp(hand * this.pitch - lean * this.tilt.pitch, lo, hi);
     const target = aim;
     if (shot.control === 'orbit') {
-      s.theta += this.yaw;
-      s.phi = clamp(s.phi - this.pitch, 0.02, Math.PI - 0.02);
+      s.theta += turn;
+      s.phi = clamp(s.phi - rise, 0.02, Math.PI - 0.02);
       s.radius *= this.zoom * back;
       camera.position.setFromSpherical(s).applyQuaternion(q.invert()).add(target);
       if (shot.floor) {
@@ -124,8 +134,8 @@ export class ViewControl {
         if (camera.position.y < f) camera.position.y = f;
       }
     } else {
-      s.theta += this.yaw;
-      s.phi = clamp(s.phi - this.pitch, 0.02, Math.PI - 0.02);
+      s.theta += turn;
+      s.phi = clamp(s.phi - rise, 0.02, Math.PI - 0.02);
       const dir = new THREE.Vector3().setFromSpherical(s).applyQuaternion(q.invert());
       camera.position.copy(shot.position);
       target.copy(shot.position).sub(dir);

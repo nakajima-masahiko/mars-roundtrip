@@ -1,3 +1,4 @@
+import { Tilt } from '../core/tilt';
 import { STORIES } from './stories';
 import './style.css';
 import type { App } from '../app';
@@ -16,6 +17,7 @@ const ICON = {
   next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.500 5H19v14h-2.500zM5 5v14l10.500-7z"/></svg>',
   on: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4.500v-15L8 9zM15.500 8.200v7.600a4.500 4.500 0 0 0 0-7.600zM15.500 4.300v2a6.500 6.500 0 0 1 0 11.400v2a8.500 8.500 0 0 0 0-15.400z"/></svg>',
   off: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4.500v-15L8 9zM21 9.400 19.600 8 17.500 10.100 15.400 8 14 9.400l2.100 2.100-2.100 2.100 1.400 1.400 2.100-2.100 2.100 2.100 1.400-1.400-2.100-2.100z"/></svg>',
+  tilt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v12h6V5zM4 7v10l-3-5zm16 0 3 5-3 5z"/></svg>',
   photo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7.4 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.400L15 4zm3 4.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"/></svg>',
   menu: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 10h2v7h-2zM11 6.500h2v2h-2zM12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z"/></svg>',
 };
@@ -44,6 +46,8 @@ export class UI {
     $('menu').innerHTML = ICON.menu;
     $('photo').innerHTML = `${ICON.photo}<span>写真に残す</span>`;
     $('photo').addEventListener('click', () => void this.photo());
+    $('tilt').innerHTML = `${ICON.tilt}<span>傾けて見回す</span>`;
+    $('tilt').addEventListener('click', () => void this.tilt());
     this.segments = CHAPTERS.map((c) => {
       const i = document.createElement('i');
       i.style.setProperty('--w', String(c.duration));
@@ -219,6 +223,18 @@ export class UI {
     }
   }
 
+  /** 端末の傾きで見回すかどうかを切り替える */
+  private async tilt(): Promise<void> {
+    const { tilt } = this.app.view, button = $<HTMLButtonElement>('tilt');
+    if (button.disabled) return;
+    button.disabled = true;
+    if (tilt.on) tilt.stop();
+    else if (await tilt.start()) this.toast('端末を動かすと、視点が動きます');
+    else this.toast('この端末では、傾きを使えませんでした');
+    button.disabled = false;
+    button.setAttribute('aria-pressed', String(tilt.on));
+  }
+
   private toast(text: string): void {
     const el = $('toast');
     el.textContent = text;
@@ -302,6 +318,7 @@ export class UI {
     const quiet = this.hideAll || ended || (app.playing && performance.now() - this.lastInput > 4200);
     document.body.classList.toggle('quiet', quiet);
     $('recenter').hidden = !app.view.moved;
+    $('tilt').hidden = !Tilt.available || app.playing || app.waiting || ended;
     $('photo').hidden = app.playing || app.waiting || ended;
 
     // 場面の始まりに、題と日付を出す
