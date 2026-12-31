@@ -55,6 +55,17 @@ k.add('fabric', inward(latheGeo([[ROOM, -5.2], [ROOM, -0.3], [ROOM - 0.25, -0.05
     k.add('hullDark', inward(latheGeo([[OUTER + 0.1, -0.05], [OUTER, 0], [OUTER, 0.34]], 72)));
     k.add('dark', new THREE.TorusGeometry(OUTER, 0.055, 12, 96), { at: [0, 0, -0.02] });
     k.add('hullDark', new THREE.TorusGeometry(OUTER - 0.02, 0.05, 10, 96), { at: [0, 0, 0.32] });
+    // 後ろの壁と、船の奥へ続く丸いハッチ
+    k.add('fabric', latheGeo([[ROOM + 0.05, 0], [0.97, 0.02]], 64), { at: [0, 0, -5.2] });
+    k.add('hullDark', new THREE.TorusGeometry(0.98, 0.07, 14, 64), { at: [0, 0, -5.17] });
+    k.add('white', latheGeo([[0.95, 0], [0.86, 0.05], [0.3, 0.09], [0.01, 0.09]], 48), { at: [0, 0, -5.24] });
+    k.add('accent', new THREE.TorusGeometry(0.34, 0.024, 10, 40), { at: [0, 0, -5.02] });
+    for (let i = 0; i < 3; i++) k.rod('metal', [0, 0, -5.12], [Math.cos(i * 2.094 + 0.5) * 0.34, Math.sin(i * 2.094 + 0.5) * 0.34, -5.02], 0.016, 8);
+    for (let i = 0; i < 8; i++) {
+      const a = (i + 0.5) * 0.7854;
+      k.add('metal', new RoundedBoxGeometry(0.16, 0.09, 0.09, 2, 0.02), { at: [Math.cos(a) * 1.1, Math.sin(a) * 1.1, -5.14], rot: [0, 0, a] });
+    }
+    for (const s of [-1, 1]) k.box('lamp', 0.05, 0.7, 0.03, { at: [s * 1.6, 0.2, -5.15] });
     // 中央の丸窓を、六つの窓が囲む
     k.add('dark', new THREE.TorusGeometry(PANE, 0.062, 14, 72), { at: [0, 0, 0.16], scale: [1, 1, 1.5] });
     k.add('metal', new THREE.TorusGeometry(PANE - 0.055, 0.012, 8, 72), { at: [0, 0, 0.08] });
