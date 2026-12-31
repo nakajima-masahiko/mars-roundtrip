@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { footShade } from '../objects/crew';
+import { createCrew, footShade, type Crew } from '../objects/crew';
 import { breathe } from '../core/math';
 import { uniform, vec3, vec4 } from 'three/tsl';
-import { createAstronaut, createBase, createIceCore, createRover, type Astronaut, type Base, type Rover } from '../objects/base';
+import { createAstronaut, createBase, createHarvest, createIceCore, createRover, type Astronaut, type Base, type Rover } from '../objects/base';
 import { DustDevil } from '../objects/devil';
 import { Drone } from '../objects/drone';
 import { Particles, type Plume } from '../objects/effects';
@@ -29,6 +29,8 @@ export interface MarsSite {
   base: Base;
   rover: Rover;
   crew: Astronaut[];
+  /** 温室の中の、船内服の二人。1人目はトマトとかごを持つ */
+  gardeners: Crew[];
   /** 掘り出した氷。1人目の乗員が持つ場面だけ visible にする */
   core: THREE.Mesh;
   sky: StarSky;
@@ -90,6 +92,18 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
   const core = createIceCore();
   core.visible = false;
   crew[0]!.group.add(core);
+  await breathe();
+  const gardeners = [
+    createCrew({ suit: 0x9aa58e, trim: 0x2f5a63, skin: 0xe0b290, hair: 0x2a1a12, long: true }),
+    createCrew({ suit: 0x24405c, trim: 0xe0b45a, skin: 0x7c4f36, hair: 0x0d0b0a }),
+  ];
+  for (const g of gardeners) {
+    g.group.visible = false;
+    scene.add(g.group);
+  }
+  const fruit = createHarvest();
+  gardeners[0]!.hand.add(fruit.tomato);
+  gardeners[0]!.group.add(fruit.basket);
   await breathe();
   const lander = createLander();
   const body = new THREE.Group();
@@ -185,7 +199,7 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
     sun: new THREE.Vector3(0, 1, 0), sunPower: 0, space: [0.5, 0.35, 0.23], planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.02, planetColor: [0.24, 0.13, 0.07],
   });
   return {
-    scene, field, air, base, rover, crew, core, sky, evening, blast, storm, trail, devils, drone, padY,
+    scene, field, air, base, rover, crew, core, gardeners, sky, evening, blast, storm, trail, devils, drone, padY,
     lander: { ...lander, body, plumes, ladder },
     prepare(camera) {
       air.follow(camera);

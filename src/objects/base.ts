@@ -107,7 +107,7 @@ function plants(seed: number, rows: { z: number; y: number; kind: Crop }[], leng
     }
   };
   const berry = (x: number, y: number, z: number, size: number, ripe: number) => {
-    const o = pos.length / 3, around = 7, down = 5;
+    const o = pos.length / 3, around = 10, down = 7;
     for (let i = 0; i <= down; i++) for (let j = 0; j < around; j++) {
       const b = (i / down) * Math.PI, a = (j / around) * Math.PI * 2;
       v.set(Math.sin(b) * Math.cos(a), Math.cos(b) * 0.94, Math.sin(b) * Math.sin(a)).multiplyScalar(size);
@@ -148,7 +148,7 @@ function plants(seed: number, rows: { z: number; y: number; kind: Crop }[], leng
       }
       if (row.kind === 'vine') for (let i = 0; i < 5; i++) {
         const a = r() * 7;
-        berry(bx + Math.cos(a) * 0.2, row.y + (0.25 + r() * 0.6) * K.h * grown, bz + Math.sin(a) * 0.2, 0.05 + r() * 0.025, r());
+        berry(bx + Math.cos(a) * 0.2, row.y + (0.25 + r() * 0.6) * K.h * grown, bz + Math.sin(a) * 0.2, 0.034 + r() * 0.016, r() ** 0.55);
       }
     }
   }
@@ -640,6 +640,39 @@ export interface Astronaut {
   climb(phase: number): void;
   /** 両手で胸の前に物を持つ。k で高く掲げる。返すのは手のあいだの高さと奥行き */
   carry(k: number): readonly [number, number];
+}
+
+/** 摘んだトマト1つと、腕にかけたかご */
+export function createHarvest(): { tomato: THREE.Group; basket: THREE.Group } {
+  const red = new THREE.MeshStandardNodeMaterial({ color: 0xc22a12, roughness: 0.28 }), green = new THREE.MeshStandardNodeMaterial({ color: 0x3f6b24, roughness: 0.8 });
+  const ball = new THREE.SphereGeometry(0.036, 24, 18), star = new THREE.ConeGeometry(0.0045, 0.028, 5);
+  const one = () => {
+    const g = new THREE.Group(), b = new THREE.Mesh(ball, red);
+    b.scale.set(1, 0.86, 1);
+    g.add(b);
+    for (let i = 0; i < 5; i++) {
+      const s = new THREE.Mesh(star, green);
+      s.position.set(Math.cos(i * 1.257) * 0.012, 0.0315, Math.sin(i * 1.257) * 0.012);
+      s.rotation.set(Math.sin(i * 1.257) * 1.35, 0, -Math.cos(i * 1.257) * 1.35);
+      g.add(s);
+    }
+    return g;
+  };
+  const tomato = one();
+  tomato.position.set(-0.032, -0.325, 0.012);
+  const k = new Kit(), basket = new THREE.Group();
+  k.add('wood', latheGeo([[0.01, 0], [0.12, 0.0], [0.155, 0.13], [0.147, 0.13], [0.113, 0.012], [0.01, 0.012]], 28), { rot: [UP, 0, 0] });
+  for (const h of [0.02, 0.07, 0.125]) k.add('cream', new THREE.TorusGeometry(0.122 + h * 0.26, 0.007, 8, 36), { at: [0, h, 0], rot: [UP, 0, 0] });
+  k.add('wood', new THREE.TorusGeometry(0.146, 0.009, 8, 36, Math.PI), { at: [0, 0.125, 0], rot: [0, 0.3, 0] });
+  basket.add(k.build());
+  for (const [x, h, z] of [[0.05, 0.09, 0.03], [-0.05, 0.09, 0.04], [0, 0.09, -0.06], [-0.01, 0.135, 0.01], [0.08, 0.1, -0.04]] as const) {
+    const t = one();
+    t.position.set(x, h, z);
+    t.rotation.set(x * 9, 0, z * 12);
+    basket.add(t);
+  }
+  basket.position.set(-0.24, 0.9, 0.3);
+  return { tomato, basket };
 }
 
 /** 掘り出したばかりの、筒形の氷。長さ0.72 m、軸は x */
