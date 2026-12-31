@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { createCrew } from './crew';
+import { createCrew, type Crew } from './crew';
 import { rng } from '../core/math';
 import { Kit, latheGeo, once, type MatName } from './kit';
 import { label } from './surfaces';
@@ -218,7 +218,7 @@ export function createRecoveryShip(): THREE.Group {
 }
 
 /** 迎えの小舟。正面は +z、水面が y=0。長さ約6.8 m */
-export function createTender(): THREE.Group {
+export function createTender(): { group: THREE.Group; crew: Crew[] } {
   const k = new Kit();
   // 浮き袋。左右の管が船首で1つになる
   const side = (s: number) => [[s * 1.05, 0.5, -3.2], [s * 1.1, 0.5, -1.2], [s * 1.08, 0.52, 0.8], [s * 0.9, 0.6, 2.1], [s * 0.5, 0.74, 3.0], [0, 0.84, 3.35]].map((p) => new THREE.Vector3(...(p as [number, number, number])));
@@ -261,12 +261,14 @@ export function createTender(): THREE.Group {
   k.rod('metal', [-0.6, 2.1, -2.75], [0.6, 2.1, -2.75], 0.035, 8);
   k.add('lamp', new THREE.SphereGeometry(0.07, 12, 8), { at: [0, 2.2, -2.75] });
   const group = k.build();
+  const crew: Crew[] = [];
   const vest = { suit: 0xd8622c, trim: 0xe8e4da, skin: 0xc99473, hair: 0x15110f };
   for (const [i, x, z] of [[0, 0, -1.15], [1, 0.45, 1.3]] as const) {
     const c = createCrew(i ? { ...vest, skin: 0x7c4f36 } : vest);
     c.group.position.set(x, 0.38, z);
     c.walk(0.6 + i, 0.25);
+    crew.push(c);
     group.add(c.group);
   }
-  return group;
+  return { group, crew };
 }

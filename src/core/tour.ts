@@ -105,6 +105,7 @@ export const CAPTIONS: readonly Caption[] = [
   c('return', 37, 47, '秒速11.6キロ。大気との摩擦ではなく、押しつぶされた空気の熱が機体を包みます。'),
   c('return', 54, 62, 'パラシュート、開傘。'),
   c('return', 68, 76, '2038年2月3日。953日ぶりの、海の音。'),
+  c('return', 80, 88.5, '「おかえり」が、もう遅れずに届きます。'),
 ];
 
 export function captionAt({ chapter, local }: TourPoint): Caption | undefined {
