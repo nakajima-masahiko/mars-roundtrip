@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
 import { environment } from '../objects/env';
 import { createMars, type Planet } from '../objects/planet';
+import { Hub } from '../objects/hub';
 import { NOSE_Z, createShip, type Ship } from '../objects/ship';
 import { PAD, loadCraters } from '../objects/terrain';
 import { LANDER_TOP, createLander, type Lander } from '../objects/vehicles';
@@ -11,6 +12,8 @@ import type { Shot } from './types';
 
 const R = 3_389_500;
 const IGNITE = 5;
+/** 船内へ切り替わる時刻 */
+const HOME = 41.5;
 
 /** 場面7: 火星出発。離陸と、軌道でのドッキング */
 export class AscentScene extends SpaceScene {
@@ -19,6 +22,9 @@ export class AscentScene extends SpaceScene {
   private lander!: Lander;
   private site!: MarsSite;
   private onGround = true;
+  private indoors = false;
+  private readonly inside = new THREE.Scene();
+  private hub!: Hub;
 
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
@@ -38,19 +44,22 @@ export class AscentScene extends SpaceScene {
     });
     await breathe();
     this.shadows(70);
+    this.hub = await Hub.create();
+    this.inside.add(this.hub.group);
+    await breathe();
+    this.inside.environment = environment(renderer, { sun: new THREE.Vector3(0, 1, 0), sunPower: 0, space: [0.5, 0.48, 0.45], planet: new THREE.Vector3(0, 0, 1), planetEdge: 0.7, planetColor: [0.62, 0.42, 0.3] });
     this.site = await marsSite(this.ctx);
   }
 
   override get views(): THREE.Scene[] {
-    return [this.scene, this.site.scene];
+    return [this.scene, this.site.scene, this.inside];
   }
 
   override get active(): THREE.Scene {
-    return this.onGround ? this.site.scene : this.scene;
+    return this.onGround ? this.site.scene : this.indoors ? this.inside : this.scene;
   }
 
   private readonly camDock = track([[22, 34, 15, 118], [34, 25, 10, 92], [42, 15, 5, 86]]);
-  private readonly camEnd = track([[42, 96, 34, 118], [50, 128, 46, 82]]);
 
   update(t: number): Shot {
     const s = this.shot;
@@ -59,12 +68,15 @@ export class AscentScene extends SpaceScene {
     s.shake = 0;
     s.floor = undefined;
     s.pitch = [-1.2, 1.2];
-    s.fade = Math.max(smooth(1 - t, 0, 1), 1 - Math.min(1, Math.abs(t - 22) / 0.8), 1 - Math.min(1, Math.abs(t - 42) / 0.4), 1 - Math.min(1, Math.abs(t - 12) / 0.4), smooth(t, 49, 50));
+    s.fade = Math.max(smooth(1 - t, 0, 1), 1 - Math.min(1, Math.abs(t - 22) / 0.8), 1 - Math.min(1, Math.abs(t - HOME) / 0.5), 1 - Math.min(1, Math.abs(t - 12) / 0.4), smooth(t, 49, 50));
+    s.breadth = undefined;
     this.onGround = t < 22;
+    this.indoors = t >= HOME;
     if (this.onGround) return this.liftoff(t, s);
+    if (this.indoors) return this.home(t - HOME, s);
 
     // 往還船の機首へ、着陸船の頭頂をゆっくり近づける
-    const gap = 24 * (1 - ease(ramp(t, 22, 41))) ** 1.5;
+    const gap = 24 * (1 - ease(ramp(t, 22, 38.5))) ** 1.5;
     const mesh = this.mars.mesh;
     mesh.position.set(0, -R - 300_000, 0);
     mesh.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.4 - t * 0.008).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, 2.2, 0.4)));
@@ -82,17 +94,29 @@ export class AscentScene extends SpaceScene {
     s.exposure = 1.05;
     s.bloom = 0.32;
     this.readout = { altitudeOf: '火星', altitudeKm: 300 };
-    if (t < 42) {
-      s.cut = 2;
-      this.camDock(t, s.position);
-      s.target.set(0, 0, lerp(66, 60, ramp(t, 22, 42)));
-      s.fov = 46;
-    } else {
-      s.cut = 3;
-      this.camEnd(t, s.position);
-      s.target.set(0, 0, 8);
-      s.fov = 44;
-    }
+    s.cut = 2;
+    this.camDock(t, s.position);
+    s.target.set(0, 0, lerp(66, 60, ramp(t, 22, 42)));
+    s.fov = 46;
+    return s;
+  }
+
+  /** 結合のあと。留守のあいだ暗かった船内へ、6人が帰ってくる */
+  private home(u: number, s: Shot): Shot {
+    const power = this.hub.welcome(u), v = ramp(u, 0, 8.5);
+    this.inside.environmentIntensity = 0.012 + 0.2 * power;
+    s.cut = 3;
+    s.control = 'look';
+    s.breadth = 0.05;
+    s.near = 0.05;
+    s.far = 100;
+    s.position.set(lerp(-0.2, -0.12, v), lerp(-0.14, -0.06, v), lerp(1.0, 0.55, v));
+    s.target.set(0.02, 0, -3);
+    s.up.set(Math.sin(lerp(-0.12, -0.03, v)), 1, 0).normalize();
+    s.fov = 50;
+    s.exposure = 1;
+    s.bloom = 0.22;
+    this.readout = { altitudeOf: '火星', altitudeKm: 300 };
     return s;
   }
 
@@ -165,6 +189,6 @@ export class AscentScene extends SpaceScene {
 
   override beforeRender(camera: THREE.PerspectiveCamera): void {
     if (this.onGround) this.site.prepare(camera);
-    else super.beforeRender(camera);
+    else if (!this.indoors) super.beforeRender(camera);
   }
 }

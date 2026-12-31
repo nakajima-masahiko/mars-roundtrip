@@ -59,6 +59,7 @@ class SystemMap {
   private readonly goalTag = new Tag('到着する場所', 0.036, '#ffb58f');
   private readonly beltTag = new Tag('小惑星帯', 0.034, '#bfa98f');
   private readonly goal = new THREE.Vector3();
+  private readonly side = new THREE.Vector3();
   private readonly sunLight = new THREE.PointLight(0xfff1de, 3.2, 0, 0);
 
   constructor(ctx: SceneContext, sky: StarSky, maps: { earth: THREE.Texture; mars: THREE.Texture }) {
@@ -122,7 +123,10 @@ class SystemMap {
     s.position.set(Math.sin(az) * Math.cos(el) * d, Math.sin(el) * d, Math.cos(az) * Math.cos(el) * d);
     s.target.set(lerp(0, 8, u), 0, lerp(0, 4, u));
     s.fov = 42;
-    s.dolly = lerp(0.76, 0.94, u);
+    // 縦長の画面では図が小さくなるので、後半は船のいる側へ寄る
+    const near = ease(ramp(t, 9, 22));
+    s.dolly = lerp(lerp(0.76, 0.94, u), 0.6, near);
+    s.narrow = this.side.copy(this.marker.position).multiplyScalar(0.62 * near).lerp(s.target, 1 - near);
     s.near = 1;
     s.far = 9000;
     s.exposure = 1;
@@ -338,7 +342,7 @@ export class CruiseScene extends SpaceScene {
       s.target.set(Math.cos(b) * look, Math.sin(b) * look, lerp(0.1, -0.75, ease(ramp(u, 3, 13))));
       s.up.set(-Math.cos(a), -Math.sin(a), 0);
       // 縦長の画面では、画角を狭めて食卓の側へ寄せる
-      s.breadth = 0.2;
+      s.breadth = -0.12;
       s.narrow = this.aside.set(s.target.x, s.target.y, lerp(-0.15, -1.45, ease(ramp(u, 2, 11))));
       s.fov = 62;
       s.near = 0.05;

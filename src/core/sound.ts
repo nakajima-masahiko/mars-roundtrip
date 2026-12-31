@@ -73,7 +73,7 @@ export function harmony(t: number): { chord: number[]; key: string; notes: numbe
 }
 
 /** 1回だけ鳴る音。[時刻, 種類] */
-const HITS: readonly (readonly [number, 'thump' | 'clunk' | 'splash'])[] = [[283.4, 'thump'], [441, 'clunk'], [474.2, 'clunk'], [502.6, 'thump'], [516, 'splash']];
+const HITS: readonly (readonly [number, 'thump' | 'clunk' | 'splash'])[] = [[283.4, 'thump'], [438.4, 'clunk'], [442.2, 'clunk'], [474.2, 'clunk'], [502.6, 'thump'], [516, 'splash']];
 
 /** 談話室の弦楽器が鳴る時間 */
 const GUITAR = [371.8, 379.4] as const;

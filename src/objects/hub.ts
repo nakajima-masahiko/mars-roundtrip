@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, float, mix, mx_noise_float, normalView, positionLocal, positionViewDirection, uniform, vec3 } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { breathe, smooth } from '../core/math';
+import { breathe, ease, lerp, ramp, smooth } from '../core/math';
 import { createCrew, type Crew } from './crew';
 import { Kit, latheGeo } from './kit';
 
@@ -9,6 +9,8 @@ import { Kit, latheGeo } from './kit';
 
 /** 通路の内のりの半分、前の壁、後ろの壁、窓の半径 */
 const W = 1.12, FRONT = 3.3, BACK = -4.4, PORT = 0.66;
+/** 後ろのハッチの半径と、その奥の短い通路の長さ */
+const HATCH = 0.8, NECK = 1.7;
 
 /** 折り鶴。羽ばたくように翼を動かせる */
 function crane(color: number): { group: THREE.Group; wings: THREE.Mesh[] } {
@@ -47,6 +49,10 @@ export class Hub {
   private readonly time = uniform(0);
   private readonly cranes = [crane(0xd9482b), crane(0xf0ece0), crane(0x2f6f9c)];
   private readonly rice = new THREE.Group();
+  private readonly door = new THREE.Group();
+  private readonly power = uniform(1);
+  private readonly lights: { light: THREE.PointLight; full: number }[] = [];
+  private readonly beyond = new THREE.PointLight(0xffe0b8, 0, 7, 1.3);
 
   /** 画面を止めないように、少しずつ作る */
   static async create(): Promise<Hub> {
@@ -70,7 +76,7 @@ export class Hub {
   }
 
   private constructor() {
-    const k = new Kit();
+    const k = new Kit(), strips = new Kit();
     const len = FRONT - BACK, mid = (FRONT + BACK) / 2;
     // 四つの面に棚が並び、角には斜めの灯りが通る
     for (let side = 0; side < 4; side++) k.at({ rot: [0, 0, (side * Math.PI) / 2] }, () => {
@@ -109,7 +115,7 @@ export class Hub {
     for (let c = 0; c < 4; c++) k.at({ rot: [0, 0, Math.PI / 4 + (c * Math.PI) / 2] }, () => {
       const r = W * 1.28;
       k.box('cream', 0.05, 0.62, len, { at: [r, 0, mid] });
-      if (c < 2) for (let i = 0; i < 4; i++) k.add('lamp', new RoundedBoxGeometry(0.03, 0.09, 1.3, 2, 0.012), { at: [r - 0.04, 0, BACK + 1.0 + i * 1.9] });
+      if (c < 2) for (let i = 0; i < 4; i++) strips.at({ rot: [0, 0, Math.PI / 4 + (c * Math.PI) / 2] }, () => strips.add('lamp', new RoundedBoxGeometry(0.03, 0.09, 1.3, 2, 0.012), { at: [r - 0.04, 0, BACK + 1.0 + i * 1.9] }));
       else k.rod('metal', [r - 0.1, 0, BACK], [r - 0.1, 0, FRONT], 0.035, 10);
     });
     // 突き当たりの壁と丸窓
@@ -123,10 +129,23 @@ export class Hub {
     // 後ろの壁とハッチ
     k.add('white', latheGeo([[W * 1.6, 0], [0.8, 0.02]], 64), { at: [0, 0, BACK] });
     k.add('hullDark', new THREE.TorusGeometry(0.8, 0.07, 14, 64), { at: [0, 0, BACK + 0.03] });
-    k.add('cream', latheGeo([[0.8, 0], [0.7, 0.05], [0.01, 0.08]], 48), { at: [0, 0, BACK - 0.02] });
-    k.add('accent', new THREE.TorusGeometry(0.28, 0.022, 10, 40), { at: [0, 0, BACK + 0.16] });
-    for (let i = 0; i < 3; i++) k.rod('metal', [0, 0, BACK + 0.05], [Math.cos(i * 2.094 + 0.5) * 0.28, Math.sin(i * 2.094 + 0.5) * 0.28, BACK + 0.16], 0.015, 8);
-    this.group.add(k.build(false));
+    // ハッチの奥は、着陸船へつながる短い通路
+    k.add('cream', new THREE.CylinderGeometry(HATCH - 0.04, HATCH - 0.04, NECK, 48, 1, true).scale(-1, 1, 1), { at: [0, 0, BACK - NECK / 2], rot: [Math.PI / 2, 0, 0] });
+    for (const z of [0.35, 0.8, 1.25]) k.add('hullDark', new THREE.TorusGeometry(HATCH - 0.05, 0.03, 10, 48), { at: [0, 0, BACK - z] });
+    k.add('white', latheGeo([[HATCH, 0], [0.01, 0.02]], 48), { at: [0, 0, BACK - NECK] });
+    for (const s of [-1, 1]) k.rod('accent', [s * 0.5, -0.5, BACK - 0.2], [s * 0.5, -0.5, BACK - NECK + 0.1], 0.016, 8);
+    const d = new Kit();
+    d.add('cream', latheGeo([[HATCH, 0], [0.7, 0.05], [0.01, 0.08]], 48), { at: [HATCH, 0, -0.02] });
+    d.add('hullDark', latheGeo([[0.01, -0.05], [0.7, -0.04], [HATCH, 0]], 48).rotateY(Math.PI), { at: [HATCH, 0, -0.03] });
+    d.add('accent', new THREE.TorusGeometry(0.28, 0.022, 10, 40), { at: [HATCH, 0, 0.16] });
+    for (let i = 0; i < 3; i++) d.rod('metal', [HATCH, 0, 0.05], [HATCH + Math.cos(i * 2.094 + 0.5) * 0.28, Math.sin(i * 2.094 + 0.5) * 0.28, 0.16], 0.015, 8);
+    this.door.add(d.build(false));
+    this.door.position.set(-HATCH, 0, BACK);
+    const lit = new THREE.MeshStandardNodeMaterial({ color: 0xffffff });
+    lit.emissiveNode = vec3(1, 0.89, 0.72).mul((this.power as any).mul(6.95).add(0.05));
+    const lamps = strips.build(false);
+    lamps.traverse((o) => { if (o instanceof THREE.Mesh) o.material = lit; });
+    this.group.add(k.build(false), lamps, this.door);
 
     // 宙に浮く水の玉。縁だけが明るく、まわりをゆがませるように見せる
     const mat = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.02, metalness: 0, transparent: true, depthWrite: false });
@@ -162,12 +181,55 @@ export class Hub {
     far.position.set(0.2, 0.8, 1.6);
     const blue = new THREE.PointLight(0x7fb4ff, 2.4, 6, 1.4);
     blue.position.set(0, 0, FRONT - 0.3);
-    this.group.add(key, far, blue);
+    for (const light of [key, far, blue]) this.lights.push({ light, full: light.intensity });
+    this.beyond.position.set(0, 0.35, BACK - 1.1);
+    this.group.add(key, far, blue, this.beyond);
+  }
+
+  /** 灯りの強さ。ハッチの開き具合と、その奥の灯り */
+  private set(power: number, open: number): void {
+    this.power.value = power;
+    for (const { light, full } of this.lights) light.intensity = full * power;
+    this.door.rotation.y = -1.62 * open;
+    this.beyond.intensity = (9 - 5.5 * power) * open;
+  }
+
+  /** 553日ぶりに、後ろのハッチから乗員が帰ってくる。t は開きはじめるまでと、その後の秒数。灯りの強さを返す */
+  welcome(t: number): number {
+    this.time.value = t;
+    // 灯りは、二度またたいてから点く
+    const power = 0.05 + 0.95 * (0.35 * smooth(t, 3.2, 3.25) * (1 - smooth(t, 3.34, 3.4)) + smooth(t, 3.6, 3.95));
+    this.set(power, ease(ramp(t, 0.5, 2.6)));
+    const [a, b, c] = this.crew as [Hub['crew'][number], Hub['crew'][number], Hub['crew'][number]];
+    const fly = ramp(t, 1.7, 8.4);
+    a.body.float(t, 0.9);
+    a.pivot.position.set(lerp(0.1, 0.4, fly), lerp(-0.1, -0.02, fly), lerp(BACK - 1.0, -1.5, fly * (1.7 - 0.7 * fly)));
+    a.pivot.rotation.set(lerp(1.15, 0.36, ease(fly)), -0.42 * ease(fly), 0.12 - 0.2 * fly, 'ZYX');
+    b.body.float(t + 3, 0.45);
+    b.pivot.position.set(lerp(0, -0.42, fly), lerp(0.05, 0.22, fly), lerp(BACK - 2.6, -2.75, fly));
+    b.pivot.rotation.set(1.05 - 0.2 * fly, 0.2, Math.PI * 0.72 + 0.25 * fly, 'ZYX');
+    c.body.float(t + 6, 0.35);
+    c.pivot.position.set(0.05, -0.1, lerp(BACK - 3.6, BACK - 0.5, fly));
+    c.pivot.rotation.set(1.1, 0, -0.3, 'ZYX');
+    b.pivot.visible = b.pivot.position.z > BACK - NECK;
+    c.pivot.visible = c.pivot.position.z > BACK - NECK;
+    for (const w of this.water) w.visible = false;
+    this.rice.visible = false;
+    const at = [[-0.2, -0.02, -0.2], [-0.62, 0.42, -1.5], [0.66, 0.5, -2.1]] as const;
+    this.cranes.forEach(({ group, wings }, i) => {
+      const [x, y, z] = at[i]!;
+      group.position.set(x + 0.012 * Math.sin(t * 0.5 + i), y + 0.012 * Math.sin(t * 0.7 + i), z);
+      group.rotation.set(0.08 * Math.sin(t * 0.3 + i), 0.9 + i * 2.1 + t * 0.09, 0.12);
+      group.scale.setScalar(1.25);
+      wings.forEach((w, j) => { w.rotation.z = (j ? 1 : -1) * 0.45; });
+    });
+    return power;
   }
 
   /** t は、この部屋の場面が始まってからの秒数 */
   setTime(t: number): void {
     this.time.value = t;
+    this.set(1, 0);
     const [a, b, c] = this.crew as [Hub['crew'][number], Hub['crew'][number], Hub['crew'][number]];
     // 水の玉を見つめる乗員
     a.body.float(t, 1);
