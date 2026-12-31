@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, float, instancedBufferAttribute, mix,
-  mx_noise_float, normalWorld, positionGeometry, positionLocal, positionWorld, screenSize, smoothstep, uniform, uv, varying, vec2, vec3, vec4,
+  Fn, Loop, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, float, hash, instancedBufferAttribute, min, mix, modelWorldMatrixInverse,
+  mx_noise_float, normalWorld, positionGeometry, positionLocal, positionWorld, screenCoordinate, screenSize, select, smoothstep, uniform, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { rng } from '../core/math';
 
@@ -57,7 +57,12 @@ export interface PlumeSpec {
   length: number;
   core: [number, number, number];
   edge: [number, number, number];
+  /** 明るさの倍率。昼の空に負けないようにするとき上げる */
+  gain?: number;
 }
+
+/** 噴流の中で光を調べる回数 */
+const STEPS = 12;
 
 /** 噴射。原点から -z へ伸びる */
 export class Plume {
@@ -66,38 +71,54 @@ export class Plume {
   readonly time: N = uniform(0);
 
   constructor(s: PlumeSpec) {
-    for (const [k, gain, sharp] of [[1, 0.5, 1.6], [0.5, 1.7, 1.2]] as const) {
-      const pts: THREE.Vector2[] = [];
-      const n = 28;
-      for (let i = 0; i <= n; i++) {
-        const u = i / n;
-        pts.push(new THREE.Vector2(s.r0 * (k < 1 ? 0.7 : 1) + (s.r1 * k - s.r0 * k) * Math.pow(u, 0.72), -u * s.length * (0.55 + 0.45 * k)));
-      }
-      const g = new THREE.LatheGeometry(pts, 48);
-      g.rotateX(Math.PI / 2);
-      const mat = new THREE.NodeMaterial();
-      mat.transparent = true;
-      mat.blending = THREE.AdditiveBlending;
-      mat.depthWrite = false;
-      mat.side = THREE.DoubleSide;
-      const u: N = (positionLocal as N).z.negate().div(s.length * (0.55 + 0.45 * k));
-      mat.colorNode = Fn(() => {
-        const v: N = (cameraPosition as N).sub(positionWorld).normalize();
-        const facing: N = (normalWorld as N).dot(v).abs();
-        const soft = facing.pow(sharp);
-        const flow = mx_noise_float(vec3((positionLocal as N).xy.mul(0.9 / s.r0), (positionLocal as N).z.mul(0.22 / s.r0).add(this.time.mul(9)))).mul(0.28).add(1);
-        const fall = u.oneMinus().max(0).pow(2.3).mul(smoothstep(0, 0.012, u).mul(0.7).add(0.3));
+    const { r0, r1, length: L } = s;
+    // 噴流をすっぽり包む円錐台。この中だけ、視線に沿って光を積み重ねる
+    const a0 = r0 * 1.35 + r1 * 0.12, slope = (r1 * 1.55 - a0) / L;
+    const hull = new THREE.CylinderGeometry(a0, a0 + slope * L, L, 40, 1);
+    hull.rotateX(Math.PI / 2);
+    hull.translate(0, 0, -L / 2);
+    const mat = new THREE.NodeMaterial();
+    mat.transparent = true;
+    mat.blending = THREE.AdditiveBlending;
+    mat.depthWrite = false;
+    mat.colorNode = Fn(() => {
+      const eye: N = (modelWorldMatrixInverse as N).mul(vec4(cameraPosition, 1)).xyz;
+      const p0: N = (positionLocal as N).toVar();
+      const d: N = p0.sub(eye).normalize().toVar();
+      // 円錐台から出る場所
+      const w: N = float(a0).sub(p0.z.mul(slope));
+      const A: N = d.x.mul(d.x).add(d.y.mul(d.y)).sub(d.z.mul(d.z).mul(slope * slope)).toVar();
+      const B: N = p0.x.mul(d.x).add(p0.y.mul(d.y)).add(w.mul(d.z).mul(slope));
+      const C: N = p0.x.mul(p0.x).add(p0.y.mul(p0.y)).sub(w.mul(w));
+      const side: N = B.negate().add(B.mul(B).sub(A.mul(C)).max(0).sqrt()).div(A.max(1e-5));
+      const plane: N = select(d.z.greaterThan(0), p0.z.negate(), float(-L).sub(p0.z)).div(select(d.z.abs().lessThan(1e-4), float(1e-4), d.z)).abs();
+      const span: N = min(plane, select(A.greaterThan(1e-4), side, float(1e6))).toVar();
+      const dt: N = span.div(STEPS);
+      const jitter: N = hash(screenCoordinate.x.add(screenCoordinate.y.mul(4096)));
+      const sum: N = vec3(0).toVar();
+      Loop(STEPS, ({ i }: N) => {
+        const p: N = p0.add(d.mul(dt.mul(float(i).add(jitter)))).toVar();
+        const u: N = p.z.div(-L).clamp(0, 1).toVar();
+        const R: N = u.pow(0.72).mul(r1 - r0).add(r0).toVar();
+        const q: N = p.xy.length().div(R).toVar();
+        // 出口では縁がはっきりし、離れるほどぼける
+        const body: N = q.pow(mix(float(7), float(2), smoothstep(0, 0.16, u))).mul(-2.1).exp();
+        const core: N = q.mul(q).mul(-13).exp();
+        const thin: N = float(r0).div(R).pow(1.45);
+        const hot: N = u.mul(-6).exp();
+        const c: N = mix(vec3(...s.edge), vec3(...s.core), hot.mul(0.75)).mul(body).mul(0.42).add(vec3(...s.core).mul(core).mul(1.5));
         // 噴流の中の明るい節
-        const knots = u.mul(34).sin().mul(0.5).add(0.5).pow(3).mul(float(-9).mul(u).exp()).mul(1.4).add(1);
-        const hot = float(-5).mul(u).exp();
-        const c = mix(vec3(...s.edge), vec3(...s.core), hot);
-        return vec4(c.mul(soft).mul(fall).mul(flow).mul(knots).mul(this.power).mul(gain), 1);
-      })();
-      const m = new THREE.Mesh(g, mat);
-      m.renderOrder = 5;
-      m.frustumCulled = false;
-      this.group.add(m);
-    }
+        const knots: N = u.mul(40).sin().mul(0.5).add(0.5).pow(4).mul(u.mul(-9).exp()).mul(core).mul(3).add(1);
+        sum.addAssign(c.mul(thin).mul(knots).mul(u.oneMinus().pow(2)));
+      });
+      const mid: N = p0.add(d.mul(span.mul(0.5)));
+      const flow: N = mx_noise_float(vec3(mid.xy.mul(0.9 / r0), mid.z.mul(0.2 / r0).add(this.time.mul(9)))).mul(0.24).add(1);
+      return vec4(sum.mul(dt.div(r0 * 2)).mul(flow).mul(this.power).mul(s.gain ?? 1), 1);
+    })();
+    const jet = new THREE.Mesh(hull, mat);
+    jet.renderOrder = 5;
+    jet.frustumCulled = false;
+    this.group.add(jet);
     if (s.bell) {
       // 噴射口の内側にたまる、のどに近いほど明るいガス
       const { depth, throat } = s.bell;
@@ -111,7 +132,7 @@ export class Plume {
       mat.depthWrite = false;
       mat.side = THREE.DoubleSide;
       const k: N = (positionLocal as N).z.div(depth).clamp(0, 1);
-      mat.colorNode = vec4(mix(vec3(...s.edge).mul(0.9), vec3(...s.core).mul(4.5), k.pow(1.7)).mul(k.mul(0.8).add(0.2)).mul(this.power), 1);
+      mat.colorNode = vec4(mix(vec3(...s.edge).mul(0.5), vec3(...s.core).mul(9), k.pow(3)).mul(k.mul(0.93).add(0.07)).mul(this.power), 1);
       const m = new THREE.Mesh(g, mat);
       m.renderOrder = 4;
       this.group.add(m);
