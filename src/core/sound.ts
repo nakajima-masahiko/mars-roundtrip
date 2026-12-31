@@ -30,7 +30,11 @@ export function levels(t: number): Levels {
     rumble: Math.max(engine, entryMars, entryEarth, 0.45 * storm),
     wind: Math.max(0.6 * entryMars, 0.7 * entryEarth, 0.9 * storm, 0.13 * mars, 0.35 * span(t, 501, 516.5, 0.5, 0.5)),
     sea: span(t, 504, 541, 9, 0.5),
-    hum: Math.max(0.8 * span(t, 129.5, 145.5, 1, 1), 0.3 * span(t, 0, 130, 4, 3), 0.3 * span(t, 145, 242, 2, 3), 0.25 * span(t, 422, 485, 2, 3)),
+    hum: Math.max(0.8 * span(t, 129.5, 145.5, 1, 1), 0.3 * span(t, 0, 130, 4, 3), 0.3 * span(t, 145, 242, 2, 3), 0.25 * span(t, 422, 485, 2, 3),
+      // 温室の送風と、氷を掘る機械
+      0.22 * span(t, 312, 328, 1, 0.6), 0.5 * span(t, 328, 346, 1.2, 0.8),
+      // 迎えの小舟
+      0.3 * span(t, 522, 538.5, 6, 2)),
     music: 1 - 0.55 * Math.max(engine, entryMars, entryEarth) - 0.35 * storm,
   };
 }

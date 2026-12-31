@@ -5,7 +5,7 @@ import { environment } from '../objects/env';
 import { EarthSea, waveHeight, waveNormal } from '../objects/ocean';
 import { createEarth, type Planet } from '../objects/planet';
 import { NOSE_Z, createShip, type Ship } from '../objects/ship';
-import { createCapsule, createParachutes, createRecoveryShip } from '../objects/vehicles';
+import { createCapsule, createParachutes, createRecoveryShip, createTender } from '../objects/vehicles';
 import { vec3 } from 'three/tsl';
 import { STAR_TILT, SpaceScene, galaxyTilt } from './space';
 import type { Shot } from './types';
@@ -31,6 +31,7 @@ export class ReturnScene extends SpaceScene {
   private chutes!: ReturnType<typeof createParachutes>;
   private splash!: Particles;
   private recovery!: THREE.Group;
+  private tender!: THREE.Group;
   private readonly seaSun = new THREE.DirectionalLight(0xffc890, 3.2);
   private atSea = false;
 
@@ -65,6 +66,8 @@ export class ReturnScene extends SpaceScene {
     await breathe();
     this.recovery = createRecoveryShip();
     await breathe();
+    this.tender = createTender();
+    await breathe();
     this.splash = new Particles({
       count: Math.round(1300 * quality.density), seed: 21, color: [0.92, 0.83, 0.8], opacity: 0.4,
       motion: (r: any, time: any) => {
@@ -85,7 +88,7 @@ export class ReturnScene extends SpaceScene {
     s.shadow.mapSize.setScalar(1024);
     Object.assign(s.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 200 });
     s.shadow.normalBias = 0.03;
-    this.surface.add(this.sea.group, this.seaCapsule, this.chutes.group, this.splash.mesh, this.recovery, s, s.target);
+    this.surface.add(this.sea.group, this.seaCapsule, this.chutes.group, this.splash.mesh, this.recovery, this.tender, s, s.target);
     this.surface.environment = environment(renderer, {
       sun: new THREE.Vector3(-0.5, 0.2, 0.85), sunPower: 0, space: [0.36, 0.42, 0.55], sunColor: [1, 0.6, 0.35], planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.02, planetColor: [0.05, 0.09, 0.12],
     });
@@ -229,6 +232,23 @@ export class ReturnScene extends SpaceScene {
     this.recovery.visible = t > 62;
     this.recovery.position.set(lerp(-330, -215, k), 0.6 * Math.sin(t * 0.7), lerp(560, 330, k));
     this.recovery.rotation.set(0.012 * Math.sin(t * 0.62), Math.PI + 0.25, 0.02 * Math.sin(t * 0.5));
+
+    // 小舟が乗員を迎えに来て、カプセルのそばで速さを落とす
+    const run = (x: number) => {
+      const q = 1 - (1 - ramp(x, 68, 88.5)) ** 2.1;
+      return new THREE.Vector3(lerp(-96, -7.4, q) - 9 * Math.sin(q * Math.PI), 0, lerp(158, 3.4, q));
+    };
+    const at = run(t), ahead = run(t + 0.1).sub(at);
+    const speed = ahead.length() / 0.1;
+    if (speed < 0.05) ahead.copy(run(88.4)).sub(run(88.3));
+    ahead.normalize();
+    const boat = this.tender;
+    boat.visible = t > 67;
+    boat.position.set(at.x, waveHeight(at.x, at.z, t) - 0.14 + Math.min(0.2, speed * 0.015), at.z);
+    boat.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), waveNormal(at.x, at.z, t).lerp(new THREE.Vector3(0, 1, 0), 0.35).normalize())
+      .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.min(0.13, speed * 0.011) + 0.02 * Math.sin(t * 2.3), Math.atan2(ahead.x, ahead.z), 0.03 * Math.sin(t * 1.7), 'YXZ')));
+    sea.boat.value.set(at.x, at.z, ahead.x, ahead.z);
+    sea.wake.value = t > 67 ? Math.min(1, speed / 7) : 0;
 
     this.seaSun.target.position.copy(c.position);
     this.seaSun.position.copy(c.position).addScaledVector(dir, 90);

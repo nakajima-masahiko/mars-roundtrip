@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { createCrew } from './crew';
 import { rng } from '../core/math';
 import { Kit, latheGeo, once, type MatName } from './kit';
 import { label } from './surfaces';
@@ -214,4 +215,58 @@ export function createRecoveryShip(): THREE.Group {
   for (const s of [-1, 1]) k.rod('accent', [s * 6, 6.5, -44], [s * 5, 19, -46], 0.6, 8);
   k.rod('accent', [-5, 19, -46], [5, 19, -46], 0.6, 8);
   return k.build(false);
+}
+
+/** 迎えの小舟。正面は +z、水面が y=0。長さ約6.8 m */
+export function createTender(): THREE.Group {
+  const k = new Kit();
+  // 浮き袋。左右の管が船首で1つになる
+  const side = (s: number) => [[s * 1.05, 0.5, -3.2], [s * 1.1, 0.5, -1.2], [s * 1.08, 0.52, 0.8], [s * 0.9, 0.6, 2.1], [s * 0.5, 0.74, 3.0], [0, 0.84, 3.35]].map((p) => new THREE.Vector3(...(p as [number, number, number])));
+  const path = new THREE.CatmullRomCurve3([...side(1), ...side(-1).reverse().slice(1)]);
+  k.add('accent', new THREE.TubeGeometry(path, 72, 0.3, 16));
+  for (const s of [-1, 1]) {
+    k.add('accent', new THREE.ConeGeometry(0.3, 0.45, 16, 1), { at: [s * 1.05, 0.5, -3.42], rot: [-Math.PI / 2, 0, 0] });
+    k.rod('cloth', [s * 1.38, 0.6, -2.6], [s * 1.36, 0.62, 1], 0.025);
+  }
+  // 船底。浮き袋の線に沿わせ、裏からも見えるように両面を張る
+  const pos: number[] = [], uv: number[] = [];
+  const N = 12;
+  const row = (i: number) => {
+    const p = path.getPoint((i / N) * 0.5);
+    const y = -0.34 + 0.9 * Math.max(0, (p.z - 0.4) / 2.95) ** 2;
+    return [[p.x, p.y - 0.12, p.z], [0, y, p.z], [-p.x, p.y - 0.12, p.z]] as [number, number, number][];
+  };
+  for (let i = 0; i < N; i++) {
+    const a = row(i), b = row(i + 1);
+    for (const k of [0, 1]) {
+      const [p, q, r, t] = [a[k]!, a[k + 1]!, b[k]!, b[k + 1]!];
+      for (const v of [p, q, r, r, q, t, p, r, q, r, t, q]) { pos.push(...v); uv.push(v[2] / 4, v[1]); }
+    }
+  }
+  const hull = new THREE.BufferGeometry();
+  hull.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  hull.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  hull.computeVertexNormals();
+  k.add('white', hull);
+  k.box('hullDark', 1.9, 0.08, 4.6, { at: [0, 0.34, -0.8] });
+  k.box('white', 1.9, 0.7, 0.12, { at: [0, 0.3, -3] });
+  // 操舵台、風よけ、座席、船外機、やぐらの灯
+  k.box('white', 0.8, 0.85, 0.6, { at: [0, 0.8, -0.5] });
+  k.box('dark', 0.74, 0.06, 0.4, { at: [0, 1.25, -0.6], rot: [-0.4, 0, 0] });
+  k.box('glass', 0.86, 0.5, 0.03, { at: [0, 1.5, -0.24], rot: [-0.35, 0, 0] });
+  k.box('dark', 0.7, 0.45, 0.6, { at: [0, 0.6, -2.0] });
+  k.box('dark', 0.42, 0.62, 0.55, { at: [0, 0.95, -3.35] });
+  k.box('metal', 0.16, 1.0, 0.24, { at: [0, 0.2, -3.4] });
+  for (const s of [-1, 1]) k.rod('metal', [s * 0.75, 0.5, -2.6], [s * 0.6, 2.1, -2.75], 0.035, 8);
+  k.rod('metal', [-0.6, 2.1, -2.75], [0.6, 2.1, -2.75], 0.035, 8);
+  k.add('lamp', new THREE.SphereGeometry(0.07, 12, 8), { at: [0, 2.2, -2.75] });
+  const group = k.build();
+  const vest = { suit: 0xd8622c, trim: 0xe8e4da, skin: 0xc99473, hair: 0x15110f };
+  for (const [i, x, z] of [[0, 0, -1.15], [1, 0.45, 1.3]] as const) {
+    const c = createCrew(i ? { ...vest, skin: 0x7c4f36 } : vest);
+    c.group.position.set(x, 0.38, z);
+    c.walk(0.6 + i, 0.25);
+    group.add(c.group);
+  }
+  return group;
 }
