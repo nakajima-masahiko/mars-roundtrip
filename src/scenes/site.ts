@@ -31,6 +31,7 @@ export interface MarsSite {
   crew: Astronaut[];
   /** 温室の中の、船内服の二人。1人目はトマトとかごを持つ */
   gardeners: Crew[];
+  harvest: ReturnType<typeof createHarvest>;
   /** 掘り出した氷。1人目の乗員が持つ場面だけ visible にする */
   core: THREE.Mesh;
   sky: StarSky;
@@ -101,9 +102,9 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
     g.group.visible = false;
     scene.add(g.group);
   }
-  const fruit = createHarvest();
-  gardeners[0]!.hand.add(fruit.tomato);
-  gardeners[0]!.group.add(fruit.basket);
+  const harvest = createHarvest();
+  gardeners[0]!.hand.add(harvest.tomato);
+  gardeners[0]!.group.add(harvest.basket);
   await breathe();
   const lander = createLander();
   const body = new THREE.Group();
@@ -199,7 +200,7 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
     sun: new THREE.Vector3(0, 1, 0), sunPower: 0, space: [0.5, 0.35, 0.23], planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.02, planetColor: [0.24, 0.13, 0.07],
   });
   return {
-    scene, field, air, base, rover, crew, core, gardeners, sky, evening, blast, storm, trail, devils, drone, padY,
+    scene, field, air, base, rover, crew, core, gardeners, harvest, sky, evening, blast, storm, trail, devils, drone, padY,
     lander: { ...lander, body, plumes, ladder },
     prepare(camera) {
       air.follow(camera);

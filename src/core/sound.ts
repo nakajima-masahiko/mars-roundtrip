@@ -34,6 +34,8 @@ export function levels(t: number): Levels {
     hum: Math.max(0.8 * span(t, 129.5, 145.5, 1, 1), 0.3 * span(t, 0, 130, 4, 3), 0.3 * span(t, 145, 242, 2, 3), 0.25 * span(t, 422, 485, 2, 3),
       // 無人ヘリコプター、温室の送風、氷を掘る機械
       0.16 * span(t, 300, 311, 1, 2), 0.22 * span(t, 312, 328, 1, 0.6), 0.5 * span(t, 328, 346, 1.2, 0.8),
+      // 近づいてくる探査車
+      0.5 * span(t, 355.8, 364, 6, 0.7),
       // 迎えの小舟
       0.3 * span(t, 522, 538.5, 6, 2)),
     music: 1 - 0.55 * Math.max(engine, entryMars, entryEarth) - 0.35 * storm,

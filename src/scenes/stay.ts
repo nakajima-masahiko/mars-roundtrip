@@ -19,6 +19,8 @@ const STEP = 10;
 const GARDEN = 30;
 /** 掘り出した氷の近景へ切り替える時刻 */
 const CORE = 48.5;
+/** 返事を待つあいだの、探査車へ切り替える時刻 */
+const DRIVE = 65.5;
 /** 砂嵐の途中で、部屋の中へ切り替える時刻 */
 const INDOORS = 81.5;
 
@@ -156,11 +158,12 @@ export class StayScene extends TourScene {
     const [a, b] = site.gardeners as [Crew, Crew];
     site.crew[0]!.group.visible = false;
     a.group.visible = b.group.visible = true;
+    site.harvest.tomato.visible = site.harvest.basket.visible = true;
     a.group.position.set(x, y, GREENHOUSE.z + 0.06);
-    a.group.rotation.y = Math.PI - 0.7 - 0.5 * smooth(v, 0.18, 0.45);
+    a.group.rotation.set(0, Math.PI - 0.7 - 0.5 * smooth(v, 0.18, 0.45), 0);
     a.smell(t, smooth(v, 0.2, 0.45));
     b.group.position.set(x - 3.1, y, GREENHOUSE.z + 0.05);
-    b.group.rotation.y = Math.PI;
+    b.group.rotation.set(0, Math.PI, 0);
     b.tend(t);
     s.cut = 9;
     s.control = 'look';
@@ -172,6 +175,40 @@ export class StayScene extends TourScene {
     s.fov = 50;
     s.exposure = 0.8;
     s.bloom = 0.16;
+  }
+
+  /** 青い夕日を背に、丘を越えて帰ってくる探査車 */
+  private homeward(site: MarsSite, t: number, s: Shot): void {
+    const v = ramp(t, DRIVE, 74), f = site.field;
+    const x = lerp(-154, -127, v), at = (q: number) => 64 + 5 * Math.sin((q + 156) * 0.07);
+    site.air.set(lerp(6.5, 5, v), 268, 0, new THREE.Vector3(x, 0, at(x)));
+    const p = new THREE.Vector3(x, f.at(x, at(x)), at(x)), n = f.normal(p.x, p.z, 1.4);
+    const fwd = new THREE.Vector3(x + 1.5, f.at(x + 1.5, at(x + 1.5)), at(x + 1.5)).sub(p).normalize();
+    const side = new THREE.Vector3().crossVectors(n, fwd).normalize();
+    const g = site.rover.group;
+    g.position.copy(p);
+    g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, n, new THREE.Vector3().crossVectors(side, n)));
+    for (const w of site.rover.wheels) w.rotation.x = x / 0.65;
+    // 運転席の二人
+    g.updateMatrixWorld();
+    site.gardeners.forEach((c, i) => {
+      c.group.visible = true;
+      c.group.position.copy(g.localToWorld(new THREE.Vector3(i ? -0.5 : 0.5, 1.17, 1.62)));
+      c.group.quaternion.copy(g.quaternion);
+      c.sit(t + i * 3);
+    });
+    site.harvest.tomato.visible = site.harvest.basket.visible = false;
+    site.trail.mesh.visible = true;
+    site.trail.gain.value = 1;
+    site.crew[0]!.group.visible = false;
+    s.cut = 10;
+    s.position.set(-117.5, 0, 73);
+    s.position.y = f.at(-117.5, 73) + lerp(1.3, 1.6, v);
+    s.target.set(x + 1, p.y + 2.3, p.z);
+    s.narrow = this.toward(site, 0.1);
+    s.breadth = 0.2;
+    s.fov = lerp(28, 35, ease(v));
+    s.exposure = 1.25;
   }
 
   /** 筒形の氷を、日の光にかざす */
@@ -215,7 +252,7 @@ export class StayScene extends TourScene {
     site.core.visible = false;
     this.indoors = t >= INDOORS && t < 90;
     let fade = 0;
-    for (const c of [0, STEP, 22, GARDEN, 38, CORE, 56, 74, INDOORS, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
+    for (const c of [0, STEP, 22, GARDEN, 38, CORE, 56, DRIVE, 74, INDOORS, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
     s.fade = ease(fade);
 
     site.lander.body.visible = true;
@@ -292,7 +329,7 @@ export class StayScene extends TourScene {
       if (t >= CORE) this.iceCore(site, t, s);
     } else if (t < 74) {
       // 443日目。太陽の向こうの地球へ、日没のアンテナが向く
-      const u = (t - 56) / 18;
+      const u = (t - 56) / (DRIVE - 56);
       const el = lerp(9, 3, u);
       site.air.set(el, 268, 0, new THREE.Vector3(DISH.x, 0, DISH.z));
       site.base.dish.rotation.set(-(el + 1.2) * THREE.MathUtils.DEG2RAD, (-92 + 180 + 180) * THREE.MathUtils.DEG2RAD, 0);
@@ -305,6 +342,7 @@ export class StayScene extends TourScene {
       s.narrow = this.toward(site, 0.42);
       s.fov = 46;
       s.exposure = 1.25;
+      if (t >= DRIVE) this.homeward(site, t, s);
     } else if (t < 90) {
       // 砂嵐
       const k = smooth(t, 74, 82);

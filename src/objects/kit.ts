@@ -134,17 +134,17 @@ export function tubeGeo(r0: number, r1: number, length: number, seg = 32, open =
 }
 
 /** z軸まわりの回転体。points は [半径, z] */
-export function latheGeo(list: readonly (readonly [number, number])[], seg = 40): THREE.BufferGeometry {
+export function latheGeo(list: readonly (readonly [number, number])[], seg = 40, from = 0, turn = Math.PI * 2): THREE.BufferGeometry {
   // z が増える順に並べると、面が外を向く
   const points = list[0]![1] <= list[list.length - 1]![1] ? list : [...list].reverse();
-  const g = new THREE.LatheGeometry(points.map(([r, z]) => new THREE.Vector2(Math.max(r, 1e-4), z)), seg);
+  const g = new THREE.LatheGeometry(points.map(([r, z]) => new THREE.Vector2(Math.max(r, 1e-4), z)), seg, from, turn);
   g.rotateX(Math.PI / 2);
   let len = 0, rm = 0;
   points.forEach((p, i) => {
     rm = Math.max(rm, p[0]);
     if (i) len += Math.hypot(p[0] - points[i - 1]![0], p[1] - points[i - 1]![1]);
   });
-  return scaleUV(g, Math.max(1, Math.round((2 * Math.PI * rm) / TILE)), len / TILE);
+  return scaleUV(g, Math.max(1, Math.round((turn * rm) / TILE)), len / TILE);
 }
 
 /** 断面（半径方向, 軸方向）を z 軸まわりの円弧に沿って押し出す */

@@ -591,22 +591,60 @@ export interface Rover {
 /** 与圧式の探査車。進行方向は +z、長さ約6.5 m */
 export function createRover(): Rover {
   const k = new Kit();
-  k.at({ at: [0, 1.95, 0] }, () => {
-    k.add('hull', latheGeo([[1.05, -2.7], [1.42, -2.35], [1.5, -1.8], [1.5, 1.5], [1.34, 2.3], [0.95, 2.8], [0.01, 2.9]], 40), { scale: [1, 0.92, 1] });
-    k.add('hullDark', latheGeo([[0.01, -2.72], [1.05, -2.7]], 40), { scale: [1, 0.92, 1] });
-    k.box('dark', 1.95, 0.95, 0.2, { at: [0, 0.42, 2.18], rot: [-0.55, 0, 0] });
-    k.box('window', 1.75, 0.75, 0.24, { at: [0, 0.43, 2.19], rot: [-0.55, 0, 0] });
-    for (const s of [-1, 1]) {
-      k.box('dark', 0.12, 0.66, 1.05, { at: [s * 1.45, 0.3, 1.15] });
-      k.box('window', 0.16, 0.5, 0.86, { at: [s * 1.45, 0.3, 1.15] });
-      k.box('accent', 0.05, 0.2, 3.1, { at: [s * 1.49, -0.18, -0.35] });
-      k.box('metal', 0.22, 0.5, 1.9, { at: [s * 1.5, -0.62, -0.6] });
-      k.add('lamp', tubeGeo(0.15, 0.15, 0.1, 16), { at: [s * 0.72, 1.12, 2.1] });
-      k.add('lamp', tubeGeo(0.15, 0.15, 0.1, 16), { at: [s * 0.3, 1.2, 2.1] });
+  // 与圧された胴。前の上半分はガラスで、運転席が見える
+  const nose = [[1.5, 1.5], [1.46, 1.9], [1.34, 2.3], [1.16, 2.62], [0.86, 2.86], [0.4, 2.98], [0.01, 3.0]] as const;
+  const open = 1.75, up = Math.PI - open / 1, wide = open * 2;
+  k.at({ at: [0, 1.95, 0], scale: [1, 0.92, 1] }, () => {
+    k.add('hull', latheGeo([[1.05, -2.7], [1.42, -2.35], [1.5, -1.8], [1.5, 1.5]], 40));
+    k.add('hull', latheGeo(nose, 24, up + wide, Math.PI * 2 - wide));
+    k.add('glass', latheGeo(nose, 32, up, wide));
+    k.add('hullDark', latheGeo([[0.01, -2.72], [1.05, -2.7]], 40));
+    // 窓の枠
+    for (const [r, z] of [[1.5, 1.5], [1.34, 2.3]] as const) k.add('hullDark', latheGeo([[r - 0.03, z - 0.05], [r + 0.025, z - 0.04], [r + 0.025, z + 0.04], [r - 0.03, z + 0.05]], 32, up, wide));
+    for (const i of [0, 0.36, 0.64, 1]) {
+      const a = up + wide * i;
+      nose.slice(1).forEach(([r, z], j) => {
+        const [r0, z0] = nose[j]!;
+        k.rod('hullDark', [Math.sin(a) * r0, -Math.cos(a) * r0, z0], [Math.sin(a) * r, -Math.cos(a) * r, z], 0.032, 6);
+      });
     }
-    k.box('metal', 1.9, 0.09, 0.09, { at: [0, 1.12, 2.0] });
-    k.box('solar', 2.1, 0.05, 2.7, { at: [0, 1.46, -0.7] });
-    k.rod('metal', [0.85, 1.4, -2.1], [0.85, 3.2, -2.1], 0.03);
+    // 運転席。奥の壁の明かりが、二人の影を浮かび上がらせる
+    k.add('cream', latheGeo([[1.47, 1.2], [0.01, 1.21]], 32));
+    k.box('window', 1.7, 0.16, 0.03, { at: [0, 1.0, 1.24] });
+    k.box('window', 0.5, 0.34, 0.03, { at: [0, 0.45, 1.24] });
+    k.box('dark', 0.74, 1.5, 0.02, { at: [0, -0.05, 1.215] });
+    k.box('dark', 2.3, 0.05, 1.5, { at: [0, -0.86, 1.95] });
+    k.box('hullDark', 1.9, 0.4, 0.3, { at: [0, -0.52, 2.42] });
+    k.box('dark', 1.9, 0.07, 0.46, { at: [0, -0.27, 2.36], rot: [0.25, 0, 0] });
+    for (const x of [-0.5, 0, 0.5]) k.box('window', 0.34, 0.14, 0.02, { at: [x, -0.16, 2.46], rot: [-0.35, 0, 0] });
+    for (const x of [-0.5, 0.5]) {
+      k.add('fabric', new RoundedBoxGeometry(0.5, 0.12, 0.5, 2, 0.04), { at: [x, -0.4, 1.62] });
+      k.add('fabric', new RoundedBoxGeometry(0.48, 0.8, 0.12, 2, 0.05), { at: [x, 0.08, 1.37] });
+      k.box('metal', 0.1, 0.4, 0.1, { at: [x, -0.64, 1.62] });
+    }
+  });
+  k.at({ at: [0, 1.95, 0] }, () => {
+    for (const s of [-1, 1]) {
+      k.box('dark', 0.12, 0.62, 0.92, { at: [s * 1.45, 0.3, 0.55] });
+      k.box('window', 0.16, 0.46, 0.74, { at: [s * 1.45, 0.3, 0.55] });
+      k.box('accent', 0.05, 0.2, 3.6, { at: [s * 1.49, -0.18, -0.35] });
+      k.box('metal', 0.22, 0.5, 1.9, { at: [s * 1.5, -0.62, -0.6] });
+      // 車輪の泥よけ
+      k.add('hullDark', new RoundedBoxGeometry(0.62, 0.06, 5.7, 2, 0.02), { at: [s * 1.62, -0.52, 0] });
+      for (const x of [0.3, 0.72]) k.add('lamp', tubeGeo(0.13, 0.13, 0.12, 16), { at: [s * x, 1.5 - x * 0.16, 1.62] });
+      // 前の灯り
+      k.add('dark', new RoundedBoxGeometry(0.5, 0.3, 0.2, 2, 0.05), { at: [s * 0.82, -0.86, 2.86] });
+      k.add('lamp', tubeGeo(0.1, 0.1, 0.05, 16), { at: [s * 0.94, -0.86, 2.97] });
+      k.add('lamp', tubeGeo(0.07, 0.07, 0.05, 16), { at: [s * 0.72, -0.86, 2.97] });
+      k.rod('metal', [s * 0.45, -0.7, 2.5], [s * 0.45, -1.1, 3.05], 0.04, 8);
+    }
+    // 前の受け棒と巻き上げ機
+    k.rod('accent', [-1.05, -1.1, 3.05], [1.05, -1.1, 3.05], 0.055, 10);
+    k.box('hullDark', 2.2, 0.24, 0.3, { at: [0, -0.92, 2.7] });
+    k.add('metal', tubeGeo(0.12, 0.12, 0.5, 16), { at: [-0.25, -0.86, 2.92], rot: [0, Math.PI / 2, 0] });
+    k.box('metal', 1.9, 0.07, 0.07, { at: [0, 1.38, 1.56] });
+    k.box('solar', 2.1, 0.05, 2.7, { at: [0, 1.46, -0.4] });
+    k.rod('metal', [0.85, 1.3, -2.1], [0.85, 3.2, -2.1], 0.03);
     k.add('red', new THREE.SphereGeometry(0.06, 8, 6), { at: [0.85, 3.22, -2.1] });
     k.box('hull', 1.5, 1.7, 0.3, { at: [0, 0.05, -2.75] });
   });
@@ -619,6 +657,8 @@ export function createRover(): Rover {
     w.at({ rot: [0, Math.PI / 2, 0] }, () => {
       w.add('rubber', latheGeo([[0.52, -0.27], [0.62, -0.25], [0.645, 0], [0.62, 0.25], [0.52, 0.27]], 32));
       w.add('metal', latheGeo([[0.1, -0.2], [0.5, -0.14], [0.52, -0.27], [0.52, 0.27], [0.5, 0.14], [0.1, 0.2]], 24));
+      w.add('hullDark', tubeGeo(0.13, 0.13, 0.46, 12));
+      for (let i = 0; i < 6; i++) w.at({ rot: [0, 0, (i / 6) * Math.PI * 2] }, () => w.box('hullDark', 0.3, 0.05, 0.36, { at: [0.27, 0, 0] }));
       for (let i = 0; i < 20; i++) w.at({ rot: [0, 0, (i / 20) * Math.PI * 2] }, () => w.box('rubber', 0.05, 0.05, 0.5, { at: [0.645, 0, 0] }));
     });
     const g = w.build();
