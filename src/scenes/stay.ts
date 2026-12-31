@@ -142,16 +142,17 @@ export class StayScene extends TourScene {
     } else if (t < 90) {
       // 砂嵐
       const k = smooth(t, 74, 82);
-      site.air.set(38, 200, lerp(0.62, 0.95, k), focus);
+      site.air.set(38, 200, lerp(0.5, 0.97, k), focus);
+      site.air.time.value = t;
       site.storm.mesh.visible = true;
-      site.storm.gain.value = lerp(0.5, 1.15, k);
+      site.storm.gain.value = lerp(0.6, 1.5, k);
       site.base.setGrow(0.55);
       s.cut = 4;
       this.camE(t, s.position);
       s.position.y += f.at(s.position.x, s.position.z) - 0.6;
       s.target.set(-14, 3.2 + f.at(-14, 10), 10);
       s.fov = 46;
-      s.exposure = lerp(1.25, 1.7, k);
+      s.exposure = lerp(1.15, 1.35, k);
       s.bloom = 0.6;
       s.shake = 0.012;
     } else {
@@ -161,9 +162,9 @@ export class StayScene extends TourScene {
       site.sky.brightness.value = 0.35 * smooth(u, 0.7, 1);
       site.base.setGrow(1);
       const x = 21, z = 44;
-      this.stand(site, 0, x, z, -1.72);
-      this.stand(site, 1, x - 0.3, z + 1.15, -1.62);
-      this.stand(site, 2, x + 0.35, z - 1.2, -1.78);
+      this.stand(site, 0, x, z, -1.72, 0.9, 0.12);
+      this.stand(site, 1, x - 0.5, z + 1.5, -1.45, 2.6, 0.1);
+      this.stand(site, 2, x + 0.45, z - 1.15, -1.95, 4.2, 0.14);
       s.cut = 5;
       this.camF(t, s.position);
       s.position.set(lerp(27.5, 31, u), 0, lerp(45.2, 47, u));

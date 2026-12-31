@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, cameraPosition, float, fog, mix, normalize, positionLocal, positionWorld, smoothstep, uniform, vec3, vec4 } from 'three/tsl';
+import { Fn, cameraPosition, float, fog, mix, mx_noise_float, normalize, positionLocal, positionWorld, smoothstep, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import { lerp, smooth } from '../core/math';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -23,6 +23,9 @@ export class MarsAir {
   private readonly glowWide: N = uniform(1);
   private readonly discPower: N = uniform(1);
   private readonly density: N = uniform(1);
+  /** 砂嵐の強さと、流れる砂の時刻 */
+  readonly storm: N = uniform(0);
+  readonly time: N = uniform(0);
   /** 太陽の明るさの目安（0〜1）。粒子の色に使う */
   daylight = 1;
 
@@ -36,7 +39,15 @@ export class MarsAir {
       const g: N = ang.div(wide.mul(0.55)).pow(2).negate().exp().mul(0.55)
         .add(ang.div(wide.mul(0.17)).pow(1.5).negate().exp().mul(1.15));
       c.addAssign(this.glow.mul(g).mul(smoothstep(-0.5, 0.02, d.y)));
+      // 砂嵐の濃淡が風で流れる
+      const q: N = d.mul(vec3(2.2, 4.6, 2.2)).add(vec3(this.time.mul(0.34), this.time.mul(-0.05), 0));
+      const gust: N = mx_noise_float(q).mul(0.6).add(mx_noise_float(q.mul(2.3).add(5)).mul(0.35));
+      c.mulAssign(gust.mul(this.storm).mul(0.62).add(1));
       if (disc) {
+        // 日の出と日没に光る、高いところの薄い氷の雲
+        const h: N = d.xz.div(d.y.max(0.01).add(0.12));
+        const cirrus: N = mx_noise_float(vec3(h.mul(vec2(0.5, 2.1)), 1)).mul(0.6).add(mx_noise_float(vec3(h.mul(vec2(1.4, 6.3)), 2)).mul(0.4));
+        c.mulAssign(smoothstep(0.02, 0.55, cirrus).mul(smoothstep(0.02, 0.18, d.y)).mul(0.34).mul(this.storm.oneMinus()).add(1));
         // 火星から見た太陽の視半径は約0.0031ラジアン
         c.addAssign(vec3(1, 0.97, 0.93).mul(smoothstep(0.0044, 0.0028, ang)).mul(this.discPower));
         c.addAssign(vec3(0.85, 0.93, 1).mul(ang.div(0.02).pow(2).add(1).reciprocal().mul(this.discPower).mul(0.018)));
@@ -92,7 +103,8 @@ export class MarsAir {
     zen = mixRGB(zen, [0.07, 0.06, 0.058], low * set * 0.72);
     const glow = mixRGB([0.5, 0.42, 0.34], [0.3, 0.52, 0.8], low);
     const gk = set * lerp(1, 1.05, low);
-    const storm: RGB = [0.3 * day, 0.165 * day, 0.078 * day];
+    const storm: RGB = [0.21 * day, 0.108 * day, 0.05 * day];
+    this.storm.value = dust;
     hor = mixRGB(hor, storm, dust * 0.9);
     zen = mixRGB(zen, [storm[0] * 0.92, storm[1] * 0.88, storm[2] * 0.85], dust * 0.93);
     this.horizon.value.set(...hor);
@@ -110,7 +122,7 @@ export class MarsAir {
     this.sun.target.updateMatrixWorld();
     this.fill.color.setRGB(lerp(zen[0], hor[0], 0.55), lerp(zen[1], hor[1], 0.55), lerp(zen[2], hor[2], 0.55));
     this.fill.groundColor.setRGB(0.42 * hor[0], 0.25 * hor[0], 0.14 * hor[0]);
-    this.fill.intensity = 2.5;
+    this.fill.intensity = 3.6;
     this.daylight = Math.max(0.04, day * (1 - dust * 0.5));
   }
 

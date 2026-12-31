@@ -7,6 +7,22 @@ import { TourScene, type SceneContext } from './types';
 /** 天の北極を、場面の上方向から少し傾けた既定の向き */
 export const STAR_TILT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2 + 0.41, 0, 0.7));
 
+const eq = (ra: number, dec: number) => {
+  const a = ra * THREE.MathUtils.DEG2RAD, d = dec * THREE.MathUtils.DEG2RAD;
+  return new THREE.Vector3(Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d));
+};
+
+/** 天の川の中心が center の方向に、帯が pole と直角に見える星空の向き */
+export function galaxyTilt(center: THREE.Vector3, pole: THREE.Vector3): THREE.Quaternion {
+  const basis = (c: THREE.Vector3, p: THREE.Vector3) => {
+    const x = c.clone().normalize();
+    const y = p.clone().addScaledVector(x, -p.dot(x)).normalize();
+    return new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y));
+  };
+  const from = basis(eq(266.4, -28.9), eq(192.86, 27.13)).transpose();
+  return new THREE.Quaternion().setFromRotationMatrix(basis(center, pole).multiply(from));
+}
+
 /** 宇宙空間の場面に共通するもの: 太陽の光、星、影 */
 export abstract class SpaceScene extends TourScene {
   protected readonly sun = new THREE.DirectionalLight(0xfff4e6, 3.4);

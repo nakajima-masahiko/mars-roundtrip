@@ -11,7 +11,7 @@ import { Tag } from '../objects/label';
 import { Ribbon } from '../objects/ribbon';
 import { RING_SPEED } from '../objects/ship';
 import { StarSky } from '../objects/stars';
-import { SpaceScene } from './space';
+import { SpaceScene, galaxyTilt } from './space';
 import type { SceneContext, Shot } from './types';
 
 /** 1天文単位を100とする */
@@ -32,8 +32,8 @@ class SystemMap {
   private bodies: Body[] = [];
   private path!: Ribbon;
   private readonly marker: THREE.Mesh;
-  private readonly shipTag = new Tag('かなた', 0.034, '#ffb58f');
-  private readonly goalTag = new Tag('到着する場所', 0.028, '#ffb58f');
+  private readonly shipTag = new Tag('かなた', 0.044, '#ffb58f', true);
+  private readonly goalTag = new Tag('到着する場所', 0.036, '#ffb58f');
   private readonly goal = new THREE.Vector3();
   private readonly sunLight = new THREE.PointLight(0xfff1de, 3.2, 0, 0);
 
@@ -41,13 +41,13 @@ class SystemMap {
     const { scene } = this;
     scene.add(sky.group, this.sunLight);
     const sunMat = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(9, 6.6, 3.9) });
-    scene.add(new THREE.Mesh(new THREE.SphereGeometry(4.2, 48, 24), sunMat));
+    scene.add(new THREE.Mesh(new THREE.SphereGeometry(7, 48, 24), sunMat));
 
     const spec: [PlanetName, string, number, THREE.MeshStandardMaterialParameters, [number, number, number]][] = [
-      ['mercury', '水星', 0.9, { color: 0x8c7f74 }, [0.12, 0.11, 0.1]],
-      ['venus', '金星', 2.0, { color: 0xd9b27a }, [0.2, 0.16, 0.1]],
-      ['earth', '地球', 2.4, { map: maps.earth }, [0.12, 0.27, 0.6]],
-      ['mars', '火星', 1.8, { map: maps.mars }, [0.6, 0.23, 0.1]],
+      ['mercury', '水星', 2.6, { color: 0x8c7f74 }, [0.12, 0.11, 0.1]],
+      ['venus', '金星', 4.6, { color: 0xd9b27a }, [0.2, 0.16, 0.1]],
+      ['earth', '地球', 5.4, { map: maps.earth }, [0.12, 0.27, 0.6]],
+      ['mars', '火星', 4.4, { map: maps.mars }, [0.6, 0.23, 0.1]],
     ];
     for (const [name, title, r, mat, color] of spec) {
       const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 48, 24), new THREE.MeshStandardNodeMaterial({ ...mat, roughness: 1 }));
@@ -58,14 +58,14 @@ class SystemMap {
       const from = -period, to = TRANSIT_DAYS + 5;
       for (let i = 0; i <= n; i++) pts.push(place(planetPosition(name, jdAt(from + ((to - from) * i) / n))));
       const orbit = new Ribbon(pts, color, 2.6, { trail: 0.92, ahead: 0.35 });
-      const tag = new Tag(title, 0.032);
+      const tag = new Tag(title, 0.04);
       scene.add(mesh, orbit.mesh, tag.sprite);
       this.bodies.push({ name, mesh, orbit, period, tag });
     }
     const pts: THREE.Vector3[] = [];
     for (let i = 0; i <= 240; i++) pts.push(place(crewPosition((i / 240) * (DAYS.arriveMars - 0.001))));
-    this.path = new Ribbon(pts, [3.2, 1.15, 0.45], 5, { ahead: 0.35 });
-    this.marker = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 10), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(6, 3.4, 2) }));
+    this.path = new Ribbon(pts, [1.7, 0.62, 0.24], 5, { ahead: 0.35 });
+    this.marker = new THREE.Mesh(new THREE.SphereGeometry(1.5, 20, 14), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(6, 3.4, 2) }));
     place(planetPosition('mars', jdAt(DAYS.arriveMars)), this.goal);
     scene.add(this.path.mesh, this.marker, this.shipTag.sprite, this.goalTag.sprite);
     void ctx;
@@ -77,7 +77,7 @@ class SystemMap {
       place(planetPosition(b.name, jd), b.mesh.position);
       b.mesh.rotation.y = day * 0.9;
       b.orbit.head.value = (day + b.period) / (TRANSIT_DAYS + 5 + b.period);
-      b.tag.sprite.position.copy(b.mesh.position);
+      b.tag.sprite.position.copy(b.mesh.position).y += 6;
       b.tag.opacity = smooth(t, 0.8, 2);
     }
     this.path.head.value = day / DAYS.arriveMars;
@@ -88,14 +88,14 @@ class SystemMap {
     this.goalTag.opacity = smooth(t, 7, 9);
 
     const u = ease(ramp(t, 0, 30));
-    const az = lerp(-0.35, 0.62, u), el = lerp(1.12, 0.62, u), d = lerp(430, 330, u);
+    const az = lerp(-0.35, 0.62, u), el = lerp(1.12, 0.62, u), d = lerp(420, 285, u);
     s.position.set(Math.sin(az) * Math.cos(el) * d, Math.sin(el) * d, Math.cos(az) * Math.cos(el) * d);
     s.target.set(lerp(0, 14, u), 0, lerp(0, 6, u));
     s.fov = 42;
     s.near = 1;
     s.far = 5000;
     s.exposure = 1;
-    s.bloom = 0.55;
+    s.bloom = 0.4;
     s.pitch = [-1.4, 1.5];
     s.note = '惑星の大きさは強調表示';
   }
@@ -106,6 +106,8 @@ class SystemMap {
     this.goalTag.update(camera);
   }
 }
+
+const GALAXY = galaxyTilt(new THREE.Vector3(0.12, -0.16, -1), new THREE.Vector3(0.55, 1, 0));
 
 /** 場面3: 往路の航行。俯瞰図、居住区の中、星の海を行く船 */
 export class CruiseScene extends SpaceScene {
@@ -137,7 +139,7 @@ export class CruiseScene extends SpaceScene {
     ]);
     // 俯瞰図は黄道が水平。星も実際の向きに合わせる
     mapSky.setOrientation(new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2 - 0.4091, 0, 0)));
-    mapSky.brightness.value = 0.55;
+    mapSky.brightness.value = 0.7;
     this.map = new SystemMap(this.ctx, mapSky, { earth, mars });
 
     this.insideSky = insideSky;
@@ -147,7 +149,7 @@ export class CruiseScene extends SpaceScene {
     this.inside.environment = environment(renderer, { sun: new THREE.Vector3(-1, 0, 0), sunPower: 0, space: [0.34, 0.33, 0.31], planet: new THREE.Vector3(-1, 0, 0), planetEdge: 0.1, planetColor: [0.9, 0.86, 0.78] });
     this.inside.environmentIntensity = 0.42;
     for (const [a, i] of [[-0.24, 6], [0.02, 7], [0.3, 6]] as const) {
-      const l = new THREE.PointLight(0xffe8cc, i, 9, 1.7);
+      const l = new THREE.PointLight(0xffdcb4, i, 9, 1.7);
       const r = FLOOR - 2.3;
       l.position.set(Math.cos(a) * r, Math.sin(a) * r, 0);
       this.inside.add(l);
@@ -160,11 +162,12 @@ export class CruiseScene extends SpaceScene {
     this.shadows(66);
   }
 
-  private readonly camOut = track([[45, 120, 52, 176], [58, -30, 62, 190], [70, -168, 48, 130]]);
+  private readonly camNear = track([[45, 46, 30, 58], [57, 8, 47, 66]]);
+  private readonly camOut = track([[57, 62, 34, 152], [70, -46, 58, 176]]);
 
   update(t: number, day: number): Shot {
     const s = this.shot;
-    s.fade = Math.max(smooth(1.4 - t, 0, 1.4), smooth(t, 29.2, 30) * (1 - smooth(t, 30, 31)), smooth(t, 44.2, 45) * (1 - smooth(t, 45, 46.2)), smooth(t, 69, 70));
+    s.fade = Math.max(smooth(1.4 - t, 0, 1.4), smooth(t, 29.2, 30) * (1 - smooth(t, 30, 31)), smooth(t, 44.2, 45) * (1 - smooth(t, 45, 46.2)), 1 - Math.min(1, Math.abs(t - 57) / 0.7), smooth(t, 69, 70));
     s.note = undefined;
     s.up.set(0, 1, 0);
     s.pitch = [-1.2, 1.2];
@@ -198,11 +201,19 @@ export class CruiseScene extends SpaceScene {
       return s;
     }
     this.phase = 2;
-    s.cut = 2;
     this.ship.setTime(t);
-    this.camOut(t, s.position);
-    s.target.set(0, 4, 4);
-    s.fov = 40;
+    if (t < 57) {
+      // 回る居住区のすぐそばを通る
+      s.cut = 2;
+      this.camNear(t, s.position);
+      s.target.set(lerp(-6, -14, ramp(t, 45, 57)), lerp(12, 4, ramp(t, 45, 57)), 14);
+      s.fov = 50;
+    } else {
+      s.cut = 3;
+      this.camOut(t, s.position);
+      s.target.set(6, 4, 0);
+      s.fov = 40;
+    }
     s.near = 1;
     s.far = 1e6;
     s.exposure = 1.25;
@@ -210,12 +221,13 @@ export class CruiseScene extends SpaceScene {
     this.setSun(new THREE.Vector3(0.75, 0.42, 0.5));
     this.sun.intensity = 2.4;
     this.disc.radius.value = 0.0035;
-    this.sky.brightness.value = 1.25;
-    const e = new THREE.Vector3(0.42, 0.02, -1).normalize().multiplyScalar(50_000);
+    this.sky.setOrientation(GALAXY);
+    this.sky.brightness.value = 1.5;
+    const e = new THREE.Vector3(0.2, 0.05, -1).normalize().multiplyScalar(50_000);
     this.earthDot.position.copy(e);
     this.earthDot.scale.setScalar(55);
     this.earthTag.sprite.position.copy(e);
-    this.earthTag.opacity = smooth(t, 48, 50);
+    this.earthTag.opacity = smooth(t, 58.5, 60);
     return s;
   }
 

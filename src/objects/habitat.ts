@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { rng } from '../core/math';
-import { Kit, arcGeo, boxGeo, latheGeo } from './kit';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { Kit, arcGeo, boxGeo, latheGeo, type MatName } from './kit';
 import { RING_RADIUS } from './ship';
 
 /** 回転居住区の内側。中心軸が z、床は外側（半径の大きい側）で、角度0（+x）が原点の正面 */
@@ -12,12 +13,13 @@ export function createHabitat(): { group: THREE.Group; screens: THREE.MeshStanda
   const k = new Kit();
   const r = rng(2036);
   const span = 0.62;
-  const slab = (mat: 'hull' | 'hullDark' | 'fabric' | 'radiator' | 'metal' | 'dark' | 'lamp', r0: number, r1: number, z0: number, z1: number, a0 = -span, a1 = span, seg = 40) =>
+  const slab = (mat: MatName, r0: number, r1: number, z0: number, z1: number, a0 = -span, a1 = span, seg = 40) =>
     k.add(mat, arcGeo([[r1 - RING_RADIUS, z1], [r0 - RING_RADIUS, z1], [r0 - RING_RADIUS, z0], [r1 - RING_RADIUS, z0]], RING_RADIUS, a0, a1, seg));
 
-  slab('fabric', FLOOR, FLOOR + 0.2, -W, W);
-  slab('hullDark', FLOOR - 0.012, FLOOR, -0.55, 0.55);
-  slab('hull', CEILING - 0.2, CEILING, -W, W);
+  slab('wood', FLOOR, FLOOR + 0.2, -W, W);
+  slab('carpet', FLOOR - 0.012, FLOOR, -0.8, 0.8);
+  for (const z of [-0.86, 0.8]) slab('cream', FLOOR - 0.014, FLOOR, z, z + 0.06);
+  slab('cream', CEILING - 0.2, CEILING, -W, W);
   // 天井の明かり
   for (const z of [-1.15, 1.15]) {
     slab('dark', CEILING, CEILING + 0.05, z - 0.2, z + 0.2);
@@ -32,8 +34,12 @@ export function createHabitat(): { group: THREE.Group; screens: THREE.MeshStanda
   const sill = FLOOR - 0.95, head = FLOOR - 1.95;
   for (const s of [-1, 1]) {
     const z0 = s > 0 ? W : -W - 0.25, z1 = z0 + 0.25;
-    slab('hull', sill, FLOOR, z0, z1);
-    slab('hull', CEILING, head, z0, z1);
+    slab('cream', sill, FLOOR, z0, z1);
+    slab('cream', CEILING, head, z0, z1);
+    slab('wood', FLOOR - 0.16, FLOOR, s > 0 ? W - 0.03 : -W, s > 0 ? W : -W + 0.03);
+    // 窓の上の間接照明と、手すり
+    slab('lamp', head - 0.05, head - 0.02, s > 0 ? W - 0.05 : -W + 0.02, s > 0 ? W - 0.02 : -W + 0.05);
+    slab('wood', sill - 0.02, sill + 0.03, s > 0 ? W - 0.2 : -W + 0.12, s > 0 ? W - 0.12 : -W + 0.2);
     slab('metal', sill - 0.05, sill, s > 0 ? W - 0.12 : -W - 0.25, s > 0 ? W + 0.25 : -W + 0.12);
   }
   const bays = 14;
@@ -41,10 +47,10 @@ export function createHabitat(): { group: THREE.Group; screens: THREE.MeshStanda
   const at = (a: number, radius: number, z: number, fn: () => void) => k.at({ rot: [0, 0, a] }, () => k.at({ at: [radius, 0, z] }, fn));
   for (let i = 0; i <= bays; i++) {
     const a = -span + i * pitch;
-    for (const s of [-1, 1]) at(a, (sill + head) / 2, s * (W + 0.1), () => k.box('hull', 1.02, 0.5, 0.36));
+    for (const s of [-1, 1]) at(a, (sill + head) / 2, s * (W + 0.1), () => k.add('cream', new RoundedBoxGeometry(1.02, 0.5, 0.36, 2, 0.05)));
     // 天井の梁
-    at(a, CEILING + 0.06, 0, () => k.box('hullDark', 0.14, 0.12, 2 * W));
-    for (const s of [-1, 1]) at(a, (FLOOR + CEILING) / 2, s * (W - 0.05), () => k.box('metal', FLOOR - CEILING, 0.07, 0.12));
+    at(a, CEILING + 0.06, 0, () => k.box('cream', 0.14, 0.1, 2 * W));
+    for (const s of [-1, 1]) at(a, (FLOOR + CEILING) / 2, s * (W - 0.05), () => k.box('white', FLOOR - CEILING, 0.05, 0.08));
   }
   for (let i = 0; i < bays; i++) {
     const a = -span + (i + 0.5) * pitch;
@@ -52,26 +58,43 @@ export function createHabitat(): { group: THREE.Group; screens: THREE.MeshStanda
     if (i % 4 !== 3) {
       at(a, FLOOR, -W + 0.45, () => {
         for (const h of [0.35, 0.86]) {
-          k.box('hull', 0.1, 1.9, 0.62, { at: [-h, 0, 0] });
+          k.box('white', 0.1, 1.9, 0.62, { at: [-h, 0, 0] });
           k.box('lamp', 0.02, 1.7, 0.05, { at: [-h - 0.44, 0, -0.12] });
           for (let n = 0; n < 17; n++) leaf(k, r, [-h - 0.05, -0.85 + n * 0.106, (r() - 0.5) * 0.4]);
         }
-        for (const y of [-0.95, 0.95]) k.box('metal', 1.32, 0.05, 0.6, { at: [-0.66, y, 0] });
+        for (const y of [-0.95, 0.95]) k.box('wood', 1.32, 0.05, 0.6, { at: [-0.66, y, 0] });
       });
     }
     if (i % 3 === 0) {
       at(a, FLOOR, W - 0.55, () => {
-        k.box('hull', 0.05, 1.7, 0.75, { at: [-0.74, 0, 0.1] });
-        for (const y of [-0.75, 0.75]) k.box('metal', 0.72, 0.06, 0.6, { at: [-0.36, y, 0.1] });
+        k.add('wood', new RoundedBoxGeometry(0.05, 1.7, 0.75, 2, 0.02), { at: [-0.74, 0, 0.1] });
+        for (const y of [-0.75, 0.75]) k.box('white', 0.72, 0.06, 0.6, { at: [-0.36, y, 0.1] });
         k.box('dark', 0.42, 0.72, 0.04, { at: [-1.06, 0.2, 0.3], rot: [0, 0.12, 0] });
-        k.add('fabric', latheGeo([[0.01, 0.4], [0.2, 0.41], [0.23, 0.46], [0.2, 0.52], [0.01, 0.53]], 24), { rot: [0, -Math.PI / 2, 0], at: [0, 0.15, -0.75] });
+        k.add('cloth', latheGeo([[0.01, 0.4], [0.2, 0.41], [0.23, 0.46], [0.2, 0.52], [0.01, 0.53]], 24), { rot: [0, -Math.PI / 2, 0], at: [0, 0.15, -0.75] });
         k.rod('metal', [0, 0.15, -0.75], [-0.42, 0.15, -0.75], 0.035, 10);
-        k.box('accent', 0.11, 0.09, 0.09, { at: [-0.82, -0.5, 0.05] });
+        k.add('accent', new THREE.CylinderGeometry(0.042, 0.038, 0.1, 18), { at: [-0.82, -0.5, 0.05], rot: [0, 0, Math.PI / 2] });
+        k.add('white', new RoundedBoxGeometry(0.02, 0.44, 0.16, 2, 0.008), { at: [-0.78, 0.2, -0.02] });
+        // 本と紙
+        for (let n = 0; n < 6; n++) k.box((['cloth', 'accent', 'cream', 'wood', 'hullDark', 'cream'] as const)[n]!, 0.2 + r() * 0.07, 0.035, 0.15, { at: [-0.89, -0.74 + n * 0.042, 0.28] });
+        k.box('white', 0.004, 0.21, 0.29, { at: [-0.768, -0.22, 0.02], rot: [0.3, 0, 0] });
       });
     } else if (i % 3 === 1) {
       at(a, FLOOR, W - 0.32, () => {
-        k.box('fabric', 0.42, 1.9, 0.6, { at: [-0.21, 0, 0] });
-        k.box('accent', 0.1, 1.85, 0.56, { at: [-0.47, 0, -0.01] });
+        k.add('cream', new RoundedBoxGeometry(0.36, 1.9, 0.6, 2, 0.03), { at: [-0.18, 0, 0] });
+        for (const y of [-0.47, 0.47]) {
+          k.add('cloth', new RoundedBoxGeometry(0.13, 0.9, 0.58, 3, 0.05), { at: [-0.42, y, -0.01] });
+          k.add('cloth', new RoundedBoxGeometry(0.44, 0.9, 0.13, 3, 0.05), { at: [-0.68, y, 0.24], rot: [0, -0.12, 0] });
+        }
+        k.add('accent', new RoundedBoxGeometry(0.32, 0.36, 0.12, 3, 0.05), { at: [-0.62, 0.68, 0.1], rot: [0.12, -0.25, 0] });
+      });
+    } else {
+      // 収納棚
+      at(a, FLOOR, W - 0.3, () => {
+        k.add('white', new RoundedBoxGeometry(0.9, 1.9, 0.56, 2, 0.025), { at: [-0.45, 0, 0] });
+        for (const y of [-0.63, 0, 0.63]) for (const h of [0.24, 0.66]) {
+          k.add(y === 0 && h > 0.5 ? 'wood' : 'cream', new RoundedBoxGeometry(0.38, 0.58, 0.03, 2, 0.012), { at: [-h, y, -0.285] });
+          k.box('metal', 0.02, 0.16, 0.02, { at: [-h - 0.12, y, -0.31] });
+        }
       });
     }
   }

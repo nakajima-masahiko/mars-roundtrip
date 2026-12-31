@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { Fn, positionLocal, uniform, vec3, vec4, mx_noise_float } from 'three/tsl';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { rng } from '../core/math';
 import { Kit, boxGeo, latheGeo, tubeGeo } from './kit';
 import type { HeightField } from './terrain';
@@ -29,11 +30,11 @@ function vault(r: number, length: number, a0 = 0, a1 = Math.PI, seg = 24): THREE
   return g;
 }
 
-function soilMaterial(): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
+function soilMaterial(): THREE.MeshLambertNodeMaterial {
+  const m = new THREE.MeshLambertNodeMaterial();
   m.colorNode = Fn(() => {
     const p: any = positionLocal;
-    const n: any = mx_noise_float(p.mul(0.55)).mul(0.35).add(mx_noise_float(p.mul(2.9)).mul(0.22)).add(0.92);
+    const n: any = mx_noise_float(p.mul(0.3)).mul(0.16).add(mx_noise_float(p.mul(2.9)).mul(0.13)).add(mx_noise_float(p.mul(11)).mul(0.16)).add(0.94);
     return vec3(...SOIL).mul(n);
   })();
   return m;
@@ -82,7 +83,7 @@ function plants(seed: number, rows: { z: number; y: number; h: number; hue: numb
         for (const [a, b, d] of [[0, 0, 0], [0.5, 0.06, 0.24], [0.5, 0.06, -0.24], [0.5, 0, 0], [1, -0.12, 0]] as const) {
           v.set(a, b, d).applyMatrix4(m);
           pos.push(v.x, v.y, v.z);
-          c.setHSL(row.hue + (r() - 0.5) * 0.03, 0.6, 0.15 + r() * 0.12);
+          c.setHSL(row.hue + (r() - 0.5) * 0.04, 0.5, 0.1 + r() * 0.12);
           col.push(c.r, c.g, c.b);
         }
         idx.push(o, o + 1, o + 3, o, o + 3, o + 2, o + 1, o + 4, o + 3, o + 3, o + 4, o + 2);
@@ -115,7 +116,7 @@ export function createBase(field: HeightField): Base {
           k.add('hull', latheGeo([[4.4, -1.6], [4.4, 0.35], [4.0, 0.7], [0.01, 0.7]], 40));
           k.add('metal', latheGeo([[4.42, -0.1], [4.55, -0.08], [4.55, 0.22], [4.42, 0.25]], 40));
           k.box('hullDark', 2.3, 2.9, 0.3, { at: [0, 1.5, 0.85] });
-          k.box('hull', 1.7, 2.3, 0.16, { at: [0, 1.3, 1.02] });
+          k.box('white', 1.7, 2.3, 0.16, { at: [0, 1.3, 1.02] });
           k.box('window', 0.52, 0.52, 0.1, { at: [0, 1.85, 1.08] });
           k.box('lamp', 2.3, 0.12, 0.16, { at: [0, 3.12, 1.02] });
           for (const e of [-2.75, 2.75]) {
@@ -185,17 +186,17 @@ export function createBase(field: HeightField): Base {
       for (let i = 0; i <= 13; i++) {
         const x = -half + (i * G.length) / 13;
         const pts = Array.from({ length: 13 }, (_, j) => [x, Math.sin((j / 12) * Math.PI) * G.r + 0.5, Math.cos((j / 12) * Math.PI) * G.r] as const);
-        for (let j = 0; j < 12; j++) k.rod('hull', pts[j]!, pts[j + 1]!, i % 13 ? 0.06 : 0.14);
+        for (let j = 0; j < 12; j++) k.rod('white', pts[j]!, pts[j + 1]!, i % 13 ? 0.06 : 0.14);
       }
       for (let j = 0; j <= 6; j++) {
         const a = (j / 6) * Math.PI;
-        k.rod('hull', [-half, Math.sin(a) * G.r + 0.5, Math.cos(a) * G.r], [half, Math.sin(a) * G.r + 0.5, Math.cos(a) * G.r], 0.05);
+        k.rod('white', [-half, Math.sin(a) * G.r + 0.5, Math.cos(a) * G.r], [half, Math.sin(a) * G.r + 0.5, Math.cos(a) * G.r], 0.05);
       }
-      k.box('hull', G.length + 0.5, 1.0, 0.4, { at: [0, 0.2, G.r] });
-      k.box('hull', G.length + 0.5, 1.0, 0.4, { at: [0, 0.2, -G.r] });
+      k.box('white', G.length + 0.5, 1.0, 0.4, { at: [0, 0.2, G.r] });
+      k.box('white', G.length + 0.5, 1.0, 0.4, { at: [0, 0.2, -G.r] });
       k.box('hullDark', G.length, 0.12, G.r * 2, { at: [0, 0.22, 0] });
       for (const z of [-2.7, -0.9, 0.9, 2.7]) {
-        k.box('hull', G.length - 1.6, 0.62, 1.15, { at: [0, 0.6, z] });
+        k.box('white', G.length - 1.6, 0.62, 1.15, { at: [0, 0.6, z] });
         k.box('rubber', G.length - 1.8, 0.05, 0.98, { at: [0, 0.92, z] });
         const h = Math.abs(z) > 2 ? 2.75 : 3.7;
         k.box('metal', G.length - 2, 0.1, 0.22, { at: [0, h, z] });
@@ -251,7 +252,7 @@ export function createBase(field: HeightField): Base {
       k.add('accent', latheGeo([[2.07, 3.6], [2.09, 3.6], [2.09, 4.2], [2.07, 4.2]], 40));
       for (let j = 0; j < 4; j++) k.at({ rot: [0, 0, j * 1.5708 + 0.78] }, () => k.rod('metal', [1.9, 0, 1.8], [2.3, 0, -0.3], 0.1));
     });
-    k.box('hull', 6.4, 3.1, 3.6, { at: [1, 1.75, 6.2] });
+    k.box('white', 6.4, 3.1, 3.6, { at: [1, 1.75, 6.2] });
     k.box('hullDark', 6.6, 0.35, 3.8, { at: [1, 0.3, 6.2] });
     for (let i = 0; i < 3; i++) k.add('dark', tubeGeo(0.72, 0.72, 0.35, 24), { at: [-1.1 + i * 2.1, 3.4, 6.2], rot: [UP, 0, 0] });
     for (let i = 0; i < 3; i++) k.rod('metal', [i * 5.2 - 5, 0.7, 1.2], [i * 2 - 1, 0.7, 4.5], 0.12, 10);
@@ -269,14 +270,14 @@ export function createBase(field: HeightField): Base {
     }
     k.rod('metal', [0, -0.3, 0], [0, 8.9, 0], 0.12, 12);
     k.box('hullDark', 1, 1.1, 1, { at: [0, 5.2, 0] });
-    k.box('hull', 2.6, 1.7, 1.9, { at: [3.6, 0.95, 0] });
+    k.box('white', 2.6, 1.7, 1.9, { at: [3.6, 0.95, 0] });
     k.box('silver', 1.7, 1.1, 1.4, { at: [3.4, 0.6, 3.2] });
   });
 
   // 物資の箱
   for (let i = 0; i < 15; i++) {
     const x = 17 + r() * 13, z = -23 + r() * 12;
-    put(x, z, r() * 3, () => k.box(r() < 0.6 ? 'hull' : r() < 0.5 ? 'accent' : 'hullDark', 1.2 + r() * 1.3, 1.1 + r() * 0.5, 1.2 + r(), { at: [0, 0.6, 0] }));
+    put(x, z, r() * 3, () => k.box(r() < 0.6 ? 'white' : r() < 0.5 ? 'accent' : 'hullDark', 1.2 + r() * 1.3, 1.1 + r() * 0.5, 1.2 + r(), { at: [0, 0.6, 0] }));
   }
   // 先に着いた無人の貨物着陸機
   for (const [x, z] of [[96, 62], [122, 96]] as const) put(x, z, r() * 6, () => {
@@ -329,7 +330,7 @@ export function createBase(field: HeightField): Base {
   // アンテナの台
   put(DISH.x, DISH.z, 0, () => {
     k.at({ rot: [UP, 0, 0] }, () => k.add('hull', latheGeo([[2.4, -0.4], [2.3, 0.6], [1.0, 1.0], [0.85, 4.6]], 36)));
-    k.box('hull', 3, 2.2, 2.2, { at: [4.6, 1.1, 0.8] });
+    k.box('white', 3, 2.2, 2.2, { at: [4.6, 1.1, 0.8] });
     k.box('window', 0.6, 0.4, 0.05, { at: [4.6, 1.5, 1.92] });
   });
   group.add(k.build());
@@ -337,7 +338,19 @@ export function createBase(field: HeightField): Base {
   const D = new Kit();
   const bowl: [number, number][] = [];
   for (let i = 0; i <= 14; i++) bowl.push([(i / 14) * 5.6, (i / 14) ** 2 * 1.9]);
-  D.add('radiator', latheGeo(bowl, 56));
+  D.add('white', latheGeo(bowl, 64));
+  // 裏側の骨組み
+  D.add('metal', latheGeo(bowl.slice(3).map(([r, z]) => [r, z - 0.05] as [number, number]), 64));
+  for (let i = 0; i < 16; i++) D.at({ rot: [0, 0, (i / 16) * Math.PI * 2] }, () => {
+    for (let j = 1; j < 14; j++) {
+      const [r0, z0] = bowl[j]!, [r1, z1] = bowl[j + 1]!;
+      D.rod('white', [r0, 0, z0 - 0.12], [r1, 0, z1 - 0.12], 0.055, 5);
+      const d0 = 0.75 * (1 - j / 14), d1 = 0.75 * (1 - (j + 1) / 14);
+      D.rod('metal', [r0, 0, z0 - 0.15 - d0], [r1, 0, z1 - 0.15 - d1], 0.04, 5);
+      if (j % 2) D.rod('metal', [r0, 0, z0 - 0.15 - d0], [r1, 0, z1 - 0.12], 0.028, 4);
+    }
+  });
+  for (const [R, z] of [[2.4, 0.18], [4.0, 0.82]] as const) D.add('white', new THREE.TorusGeometry(R, 0.05, 6, 64), { at: [0, 0, z] });
   D.add('metal', latheGeo([[5.55, 1.86], [5.72, 1.86], [5.72, 2.02], [5.55, 2.02]], 56));
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + 0.5;
@@ -410,17 +423,31 @@ export interface Astronaut {
 /** 船外活動服の乗員。身長約1.85 m、正面は +z */
 export function createAstronaut(accent = true): Astronaut {
   const group = new THREE.Group();
-  const cap = (r: number, l: number) => new THREE.CapsuleGeometry(r, l, 6, 14);
   const body = new Kit();
-  body.add('fabric', cap(0.235, 0.34), { at: [0, 1.22, 0], scale: [1.08, 1, 0.84] });
-  body.box('hull', 0.5, 0.68, 0.24, { at: [0, 1.29, -0.27] });
-  body.box('hullDark', 0.34, 0.1, 0.18, { at: [0, 1.68, -0.24] });
-  body.box('hullDark', 0.24, 0.17, 0.09, { at: [0, 1.24, 0.21] });
-  body.box('lamp', 0.05, 0.03, 0.02, { at: [0.05, 1.28, 0.262] });
-  body.add('metal', new THREE.TorusGeometry(0.155, 0.022, 8, 24), { at: [0, 1.52, 0.01], rot: [Math.PI / 2, 0, 0] });
-  body.add('hull', new THREE.SphereGeometry(0.185, 24, 18), { at: [0, 1.69, 0] });
-  body.add('gold', new THREE.SphereGeometry(0.162, 24, 16, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.26, Math.PI * 0.42), { at: [0, 1.69, 0.038], scale: [1.02, 1, 1] });
-  for (const s of [-1, 1]) body.box('lamp', 0.05, 0.035, 0.05, { at: [s * 0.175, 1.79, 0.07] });
+  const rounded = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 3, r);
+  // 硬い胴体と、やわらかい腰まわり
+  body.at({ rot: [UP, 0, 0] }, () => {
+    body.add('white', latheGeo([[0.01, 1.04], [0.19, 1.06], [0.235, 1.16], [0.25, 1.32], [0.22, 1.45], [0.165, 1.52], [0.01, 1.53]], 28), { scale: [1.04, 0.8, 1] });
+    body.add('fabric', latheGeo([[0.01, 0.86], [0.17, 0.87], [0.215, 0.95], [0.2, 1.02], [0.21, 1.07], [0.01, 1.09]], 28), { scale: [1.02, 0.84, 1] });
+    body.add('metal', latheGeo([[0.205, 1.03], [0.222, 1.035], [0.222, 1.065], [0.205, 1.07]], 28), { scale: [1.02, 0.84, 1] });
+    body.add('metal', latheGeo([[0.13, 1.505], [0.17, 1.51], [0.17, 1.555], [0.13, 1.56]], 28));
+  });
+  body.add('white', rounded(0.44, 0.62, 0.2, 0.07), { at: [0, 1.3, -0.27] });
+  body.add('white', rounded(0.34, 0.2, 0.17, 0.05), { at: [0, 1.05, -0.255] });
+  body.add('hullDark', rounded(0.3, 0.13, 0.03, 0.012), { at: [0, 1.44, -0.375] });
+  body.box('accent', 0.44, 0.035, 0.012, { at: [0, 1.26, -0.371] });
+  for (const s of [-1, 1]) {
+    body.rod('metal', [s * 0.13, 1.0, -0.33], [s * 0.13, 1.2, -0.365], 0.014);
+    // 背中から胸へ回る管
+    body.add('hullDark', new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(s * 0.2, 1.2, -0.2), new THREE.Vector3(s * 0.3, 1.17, 0), new THREE.Vector3(s * 0.2, 1.2, 0.19), new THREE.Vector3(s * 0.1, 1.26, 0.215)]), 14, 0.016, 6));
+    body.add('white', new THREE.SphereGeometry(0.1, 16, 12), { at: [s * 0.235, 1.42, 0] });
+    body.add('metal', new THREE.CylinderGeometry(0.03, 0.03, 0.07, 12), { at: [s * 0.18, 1.8, 0.05], rot: [Math.PI / 2, 0, 0] });
+    body.add('lamp', new THREE.CylinderGeometry(0.022, 0.022, 0.012, 12), { at: [s * 0.18, 1.8, 0.09], rot: [Math.PI / 2, 0, 0] });
+  }
+  body.add('hullDark', rounded(0.22, 0.15, 0.09, 0.02), { at: [0, 1.28, 0.205] });
+  body.box('lamp', 0.04, 0.02, 0.01, { at: [0.05, 1.31, 0.252] });
+  body.add('white', new THREE.SphereGeometry(0.188, 28, 20), { at: [0, 1.7, -0.01] });
+  body.add('gold', new THREE.SphereGeometry(0.17, 28, 18, Math.PI * 0.1, Math.PI * 0.8, Math.PI * 0.24, Math.PI * 0.44), { at: [0, 1.7, 0.03], scale: [1.02, 1, 1] });
   group.add(body.build());
   const limb = (x: number, y: number, parts: (k: Kit) => void, lower: (k: Kit) => void, len: number) => {
     const j = new THREE.Group();
@@ -437,28 +464,34 @@ export function createAstronaut(accent = true): Astronaut {
     group.add(j);
     return [j, b] as const;
   };
-  const legs = [-1, 1].map((s) => limb(s * 0.125, 0.95,
-    (k) => k.add('fabric', cap(0.112, 0.27), { at: [0, -0.2, 0] }),
+  const sleeve = (k: Kit, pts: [number, number][], x = 0) => k.add('fabric', latheGeo(pts, 18), { at: [x, 0, 0], rot: [UP, 0, 0] });
+  const legs = [-1, 1].map((s) => limb(s * 0.115, 0.92,
+    (k) => sleeve(k, [[0.01, -0.45], [0.088, -0.43], [0.105, -0.3], [0.122, -0.12], [0.12, 0.02], [0.08, 0.1], [0.01, 0.12]]),
     (k) => {
-      k.add('fabric', cap(0.098, 0.24), { at: [0, -0.17, 0] });
-      if (accent) k.add('accent', new THREE.CylinderGeometry(0.104, 0.104, 0.05, 16), { at: [0, -0.05, 0] });
-      k.box('rubber', 0.17, 0.13, 0.32, { at: [0, -0.42, 0.045] });
-    }, 0.45));
-  const arms = [-1, 1].map((s) => limb(s * 0.3, 1.43,
-    (k) => k.add('fabric', cap(0.083, 0.2), { at: [s * 0.03, -0.14, 0] }),
+      sleeve(k, [[0.01, -0.36], [0.082, -0.35], [0.098, -0.26], [0.108, -0.13], [0.1, -0.02], [0.088, 0.05], [0.01, 0.08]]);
+      k.add('white', new THREE.SphereGeometry(0.088, 14, 10), { at: [0, 0, 0.03], scale: [0.9, 1.1, 0.8] });
+      if (accent) k.add('accent', new THREE.CylinderGeometry(0.111, 0.111, 0.045, 18), { at: [0, -0.13, 0] });
+      k.add('rubber', new RoundedBoxGeometry(0.16, 0.13, 0.31, 3, 0.05), { at: [0, -0.4, 0.05] });
+      k.add('white', new THREE.CylinderGeometry(0.086, 0.092, 0.08, 18), { at: [0, -0.33, 0] });
+    }, 0.44));
+  const arms = [-1, 1].map((s) => limb(s * 0.275, 1.42,
+    (k) => sleeve(k, [[0.01, -0.31], [0.068, -0.29], [0.08, -0.16], [0.09, -0.03], [0.07, 0.05], [0.01, 0.07]], s * 0.015),
     (k) => {
-      k.add('fabric', cap(0.074, 0.18), { at: [s * 0.03, -0.12, 0] });
-      k.add('hullDark', new THREE.SphereGeometry(0.075, 12, 10), { at: [s * 0.03, -0.3, 0.015] });
-    }, 0.3));
+      sleeve(k, [[0.01, -0.25], [0.06, -0.24], [0.076, -0.13], [0.074, -0.02], [0.06, 0.04], [0.01, 0.06]], s * 0.015);
+      k.add('metal', new THREE.CylinderGeometry(0.064, 0.064, 0.03, 16), { at: [s * 0.015, -0.245, 0] });
+      k.add('hullDark', new RoundedBoxGeometry(0.085, 0.14, 0.1, 3, 0.035), { at: [s * 0.015, -0.32, 0.01] });
+    }, 0.29));
   const pose = (p: number, m: number) => {
     legs.forEach(([a, b], i) => {
       const s = Math.sin(p + i * Math.PI);
       a.rotation.x = -s * 0.5 * m;
       b.rotation.x = Math.max(0, Math.sin(p + i * Math.PI - 1.2)) * 0.85 * m + 0.05;
+      a.rotation.z = (i ? 1 : -1) * 0.07 * (1 - m);
     });
     arms.forEach(([a, b], i) => {
       a.rotation.x = Math.sin(p + i * Math.PI) * 0.42 * m;
-      a.rotation.z = (i ? 1 : -1) * 0.16;
+      a.rotation.z = (i ? 1 : -1) * 0.2;
+      b.rotation.z = (i ? -1 : 1) * 0.1;
       b.rotation.x = -0.35 - 0.25 * m;
     });
   };

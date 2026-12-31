@@ -6,13 +6,13 @@ export class Tag {
   readonly sprite: THREE.Sprite;
   private readonly aspect: number;
 
-  constructor(text: string, private height = 0.03, color = '#f4efe9') {
+  constructor(text: string, private height = 0.03, color = '#f4efe9', below = false) {
     const w = Math.max(256, text.length * 74 + 40);
     this.aspect = w / 96;
     const mat = new THREE.SpriteNodeMaterial({ map: label(text, { w, h: 96, color, font: '500 60px "Hiragino Sans","Noto Sans JP","Noto Sans CJK JP",sans-serif' }), transparent: true, depthTest: false, depthWrite: false });
     this.sprite = new THREE.Sprite(mat);
     this.sprite.renderOrder = 20;
-    this.sprite.center.set(0.5, -0.45);
+    this.sprite.center.set(0.5, below ? 1.5 : -0.5);
   }
 
   set opacity(v: number) {

@@ -154,7 +154,7 @@ function mottle(size: number): THREE.DataTexture {
   return t;
 }
 
-export const SOIL: [number, number, number] = [0.42, 0.205, 0.098];
+export const SOIL: [number, number, number] = [0.385, 0.2, 0.108];
 
 /** 基地を中心に、遠くほど粗くなる円形の格子 */
 export function createGround(field: HeightField, quality: Quality): THREE.Mesh {
@@ -198,7 +198,7 @@ export function createGround(field: HeightField, quality: Quality): THREE.Mesh {
 
   const tile = groundTile(quality.level === 'low' ? 512 : 1024);
   const spots = mottle(256);
-  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.97, metalness: 0 });
+  const mat = new THREE.MeshLambertNodeMaterial();
   const p: N = positionWorld;
   const w: N = varying(attribute('worn', 'float') as N, 'vWorn');
   const dist: N = p.sub(cameraPosition).length();
@@ -213,8 +213,8 @@ export function createGround(field: HeightField, quality: Quality): THREE.Mesh {
     const base: N = vec3(...SOIL).toVar();
     base.mulAssign(big.r.mul(0.75).add(small.g.mul(0.5)).add(0.4));
     // 明るい砂がたまった場所と、暗い岩盤が出た場所
-    base.assign(mix(base, vec3(0.56, 0.32, 0.17), smoothstep(0.5, 0.75, small.b.mul(0.6).add(big.g.mul(0.5))).mul(0.55)));
-    base.assign(mix(base, vec3(0.2, 0.105, 0.07), smoothstep(0.56, 0.74, big.b.mul(0.7).add(small.r.mul(0.35))).mul(0.6)));
+    base.assign(mix(base, vec3(0.56, 0.35, 0.21), smoothstep(0.46, 0.66, small.b.mul(0.6).add(big.g.mul(0.5))).mul(0.55)));
+    base.assign(mix(base, vec3(0.17, 0.1, 0.075), smoothstep(0.5, 0.66, big.b.mul(0.55).add(small.r.mul(0.5))).mul(0.72)));
     const near: N = smoothstep(90, 6, dist);
     base.mulAssign(mix(float(1), fine.b.mul(1.15).add(0.42), near.mul(0.75)));
     base.mulAssign(mid.b.mul(0.5).add(0.75));
@@ -257,7 +257,7 @@ function rockGeometry(seed: number, detail: number): THREE.BufferGeometry {
 /** 岩。大きさは小さいものほど多い */
 export function createRocks(field: HeightField, density: number): THREE.Group {
   const group = new THREE.Group();
-  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
+  const mat = new THREE.MeshLambertNodeMaterial();
   const p: N = positionWorld;
   const spots = mottle(128);
   mat.colorNode = Fn(() => {
@@ -266,9 +266,9 @@ export function createRocks(field: HeightField, density: number): THREE.Group {
   })();
   const r = rng(12);
   const sets = [
-    { detail: 3, count: 420, near: 8, far: 210, min: 0.16, max: 1.5, shadow: true },
-    { detail: 2, count: 3600, near: 6, far: 330, min: 0.05, max: 0.42, shadow: false },
-    { detail: 2, count: 1500, near: 200, far: 2600, min: 0.6, max: 4.2, shadow: false },
+    { detail: 3, count: 620, near: 8, far: 260, min: 0.2, max: 2.1, shadow: true },
+    { detail: 2, count: 6500, near: 6, far: 330, min: 0.06, max: 0.5, shadow: false },
+    { detail: 2, count: 2200, near: 200, far: 2600, min: 0.8, max: 6, shadow: false },
   ];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
   sets.forEach((s, k) => {
