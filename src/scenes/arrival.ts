@@ -2,9 +2,10 @@ import * as THREE from 'three/webgpu';
 import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
 import type { Plume } from '../objects/effects';
 import { environment } from '../objects/env';
+import { Tag } from '../objects/label';
 import { createFullShip, shipPlumes, type FullShip } from '../objects/fleet';
 import { loadCraters } from '../objects/terrain';
-import { createMars, type Planet } from '../objects/planet';
+import { createMars, createPhobos, type Planet } from '../objects/planet';
 import { loadValles, RELIEF } from '../objects/valles';
 import { STAR_TILT, SpaceScene, galaxyTilt } from './space';
 import type { Shot } from './types';
@@ -27,6 +28,9 @@ export class ArrivalScene extends SpaceScene {
   private plumes!: { group: THREE.Group; list: Plume[] };
   private readonly glow = new THREE.PointLight(0xbfd0ff, 0, 160, 1.6);
 
+  private phobos!: THREE.Mesh;
+  private readonly phobosTag = new Tag('フォボス', 0.03, '#e8ddd0', 'above');
+
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
     const [color, relief, vallesColor, vallesRelief] = await Promise.all([
@@ -44,7 +48,10 @@ export class ArrivalScene extends SpaceScene {
     this.plumes = shipPlumes();
     this.ship.group.add(this.plumes.group, this.glow);
     this.glow.position.set(0, 0, -72);
-    this.scene.add(this.mars.mesh, this.ship.group);
+    await breathe();
+    this.phobos = createPhobos();
+    this.phobos.castShadow = this.phobos.receiveShadow = false;
+    this.scene.add(this.mars.mesh, this.ship.group, this.phobos, this.phobosTag.sprite);
     await breathe();
     this.scene.environment = environment(renderer, {
       sun: new THREE.Vector3(1, 0.4, 0), planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.3, planetColor: [0.46, 0.25, 0.14], sunPower: 0,
@@ -77,6 +84,8 @@ export class ArrivalScene extends SpaceScene {
     this.glow.intensity = burn * 2600 * flicker;
     s.fade = Math.max(smooth(1.6 - t, 0, 1.6), smooth(t, 19, 20) * (1 - smooth(t, 20, 21.2)), smooth(t, 40, 41) * (1 - smooth(t, 41, 42)), smooth(t, 59, 60));
     const mesh = this.mars.mesh;
+    this.phobos.visible = t < 20;
+    this.phobosTag.opacity = smooth(t, 16.8, 17.6) * (1 - smooth(t, 18.8, 19.4));
 
     if (t < 20) {
       // 接近。船の行く手で火星が大きくなる
@@ -84,6 +93,10 @@ export class ArrivalScene extends SpaceScene {
       this.ship.group.position.set(0, 0, 0);
       mesh.position.copy(new THREE.Vector3(-0.17, 0.05, 1).normalize().multiplyScalar(d));
       mesh.rotation.set(0.25, 2.7 + t * 0.012, 0.42);
+      // 火星の中心から 9,376 km をまわる月。大きさも距離も実際のとおり
+      this.phobos.position.copy(mesh.position).add(new THREE.Vector3(0.27 + t * 0.004, -0.11, -0.95).normalize().multiplyScalar(9.376e6));
+      this.phobos.rotation.set(0.3, 1.9 + t * 0.01, 0.2);
+      this.phobosTag.sprite.position.copy(this.phobos.position);
       this.setSun(new THREE.Vector3(0.86, 0.34, -0.42));
       this.sun.intensity = 2.5;
       this.scene.environmentIntensity = 0.1;
@@ -146,5 +159,10 @@ export class ArrivalScene extends SpaceScene {
     s.shake = 0.08 * burn;
     this.readout = { altitudeOf: '火星', altitudeKm: alt / 1000 };
     return s;
+  }
+
+  override beforeRender(camera: THREE.PerspectiveCamera): void {
+    super.beforeRender(camera);
+    if (this.phobosTag.sprite.visible) this.phobosTag.update(camera);
   }
 }
