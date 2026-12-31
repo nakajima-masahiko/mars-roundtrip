@@ -14,9 +14,10 @@ export class Footing {
     this.cells = new Uint8Array(this.w * this.h);
   }
 
-  private mark(x: number, z: number): void {
+  /** 建物や機械は 2、岩は 1 */
+  private mark(x: number, z: number, kind = 2): void {
     const i = Math.floor((x - this.box.x0) / this.cell), j = Math.floor((z - this.box.z0) / this.cell);
-    if (i >= 0 && j >= 0 && i < this.w && j < this.h) this.cells[j * this.w + i] = 1;
+    if (i >= 0 && j >= 0 && i < this.w && j < this.h) this.cells[j * this.w + i] = kind;
   }
 
   /** 体の幅を考えて、通れないかどうかを返す。範囲の外も通れない */
@@ -25,6 +26,15 @@ export class Footing {
     if (x < x0 + r || z < z0 + r || x > x1 - r || z > z1 - r) return true;
     const lo = (v: number, o: number) => Math.floor((v - r - o) / this.cell), hi = (v: number, o: number) => Math.floor((v + r - o) / this.cell);
     for (let j = lo(z, z0); j <= hi(z, z0); j++) for (let i = lo(x, x0); i <= hi(x, x0); i++) if (this.cells[j * this.w + i]) return true;
+    return false;
+  }
+
+  /** 建物や機械だけを見る。範囲の外には何もない */
+  tall(x: number, z: number, r: number): boolean {
+    const { x0, z0 } = this.box, at = (v: number, o: number) => Math.floor((v - o) / this.cell);
+    for (let j = Math.max(0, at(z - r, z0)); j <= Math.min(this.h - 1, at(z + r, z0)); j++) {
+      for (let i = Math.max(0, at(x - r, x0)); i <= Math.min(this.w - 1, at(x + r, x0)); i++) if (this.cells[j * this.w + i] === 2) return true;
+    }
     return false;
   }
 
@@ -40,7 +50,7 @@ export class Footing {
         m.premultiply(mesh.matrixWorld).decompose(p, q, s);
         const r = Math.max(s.x, s.z);
         if (r < 0.55) continue;
-        for (let x = -r; x <= r; x += this.cell / 2) for (let z = -r; z <= r; z += this.cell / 2) if (Math.hypot(x, z) < r * 0.85) this.mark(p.x + x, p.z + z);
+        for (let x = -r; x <= r; x += this.cell / 2) for (let z = -r; z <= r; z += this.cell / 2) if (Math.hypot(x, z) < r * 0.85) this.mark(p.x + x, p.z + z, 1);
       }
     });
   }

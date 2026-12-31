@@ -73,4 +73,26 @@ describe('基地を歩く', () => {
     expect(w.rover.z).toBeGreaterThan(-17);
     expect(w.rover.z).toBeLessThan(-15);
   });
+
+  it('無人ヘリコプターは建物を横から抜けず、上からは越える', () => {
+    const w = new Walk();
+    w.ground = { ...flat(), tall: (_x, z, r) => z - r < -40 && z + r > -60 };
+    Object.assign(w.drone, { x: 0, z: 0, yaw: 0, up: 10 });
+    w.board('chase', 'drone');
+    w.input.y = 1;
+    run(w, 6);
+    expect(w.drone.z).toBeGreaterThan(-38);
+    w.input.y = 0;
+    w.input.lift = 1;
+    run(w, 5);
+    w.input.y = 1;
+    w.input.lift = 0;
+    run(w, 8);
+    expect(w.drone.z).toBeLessThan(-60);
+    w.input.lift = -1;
+    run(w, 60);
+    // 基地から離れすぎず、地面にもぐらない
+    expect(Math.hypot(w.drone.x, w.drone.z)).toBeLessThanOrEqual(520.01);
+    expect(w.drone.up).toBe(3);
+  });
 });

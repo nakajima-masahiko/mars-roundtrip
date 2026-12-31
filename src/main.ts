@@ -94,7 +94,7 @@ async function boot(): Promise<void> {
   app.onWalk = (w) => {
     w.onStep = (force) => sound.foot(force);
     sound.update(CALM[0] + (w.clock % CALM[1]), true);
-    sound.motor(w.seat ? Math.abs(w.rover.speed) / 9 : null);
+    sound.motor(w.seat ? Math.abs(w[w.craft].speed) / (w.craft === 'drone' ? 17 : 9) : null, w.craft === 'drone' ? 128 : 52);
     ui.strolling(w);
   };
   // 見ていた場所を覚えておき、次に開いたときに続きから見られるようにする

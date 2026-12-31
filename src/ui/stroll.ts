@@ -68,17 +68,19 @@ export class Stroll {
   private readonly keys = new Set<string>();
   private readonly hours = new Map<Hour, HTMLButtonElement>();
   private stick = { x: 0, y: 0 };
+  private lift = 0;
   private readonly note = el('p', 'walknote');
   private since = 0;
   private outside: Ground | null = null;
   private parlour: Ground | null = null;
   private readonly touch = matchMedia('(pointer: coarse)').matches;
-  private readonly seat = button('運転席から見る', () => this.walk.board(this.walk.seat === 'cab' ? 'chase' : 'cab'));
+  private readonly off = button('降りる', () => this.quit());
+  private readonly seat = button('', () => this.walk.board(this.walk.seat === 'cab' ? 'chase' : 'cab'));
 
   constructor(private readonly app: App, private readonly leave: () => void, photo: () => void) {
     const top = el('div', 'spots'), row = el('div', 'hours');
     for (const s of SPOTS) top.append(button(s.name, () => this.go(s)));
-    top.append(button('探査車に乗る', () => this.board(), 'board'));
+    top.append(button('探査車に乗る', () => this.board('rover'), 'board'), button('空から見る', () => this.board('drone'), 'fly'));
     for (const [h, name] of HOURS) {
       const b = button(name, () => this.setHour(h));
       this.hours.set(h, b);
@@ -91,7 +93,7 @@ export class Stroll {
     this.bindStick(pad, knob);
     const hop = button('跳ぶ', () => this.walk.jump(), 'hop');
     const ride = el('div', 'ride');
-    ride.append(this.seat, button('降りる', () => this.walk.alight()));
+    ride.append(this.seat, this.off, this.pedals());
     this.panel.append(top, row, pad, hop, ride, this.note);
     this.panel.hidden = true;
     document.body.append(this.panel);
@@ -134,7 +136,10 @@ export class Stroll {
   /** はじめは操作の説明を、そのあとは近くにあるもののはなしを出す */
   tell(w: Walk): void {
     this.panel.classList.toggle('riding', w.seat !== null);
-    const other = w.seat === 'cab' ? '外から見る' : '運転席から見る';
+    const flying = w.seat !== null && w.craft === 'drone';
+    this.panel.classList.toggle('flying', flying);
+    this.off.textContent = flying ? '終える' : '降りる';
+    const other = w.seat === 'cab' ? '外から見る' : flying ? '機体のカメラで見る' : '運転席から見る';
     if (this.seat.textContent !== other) this.seat.textContent = other;
     let text = '';
     if (w.clock - this.since < 7) text = this.help;
@@ -149,14 +154,40 @@ export class Stroll {
   }
 
   private get help(): string {
+    if (this.walk.seat && this.walk.craft === 'drone') return this.touch ? '左の丸で進み、曲がります。右の矢印で上り下りします' : 'W と S で前後に、A と D で曲がる。スペースで上がり、Shift で下がる';
     if (this.walk.seat) return this.touch ? '左の丸を上へ倒すと進み、横へ倒すと曲がります' : 'W で進み、S で止まって下がる。A と D で曲がり、ドラッグで見回す';
     return this.touch ? '左の丸で歩き、景色をなぞると見回せます' : 'W A S D で歩く。ドラッグか左右の矢印で見回す。Shift で速く、スペースで跳ぶ';
   }
 
-  private board(): void {
+  private quit(): void {
+    if (this.walk.craft === 'drone') this.go(SPOTS[0]!);
+    else this.walk.alight();
+  }
+
+  /** 空を飛ぶときの、上り下りのボタン。押しているあいだ動く */
+  private pedals(): HTMLElement {
+    const row = el('div', 'pedals');
+    for (const [sign, name, face] of [[1, '上がる', '↑'], [-1, '下がる', '↓']] as const) {
+      const b = button(face, () => {});
+      b.setAttribute('aria-label', name);
+      b.addEventListener('pointerdown', (e) => {
+        try { b.setPointerCapture(e.pointerId); } catch { /* 合成イベントでは捕捉できない */ }
+        this.lift = sign;
+        this.feed();
+      });
+      for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) b.addEventListener(end, () => {
+        this.lift = 0;
+        this.feed();
+      });
+      row.append(b);
+    }
+    return row;
+  }
+
+  private board(craft: 'rover' | 'drone'): void {
     this.since = this.walk.clock;
     this.walk.ground = this.outside;
-    this.walk.board('chase');
+    this.walk.board('chase', craft);
   }
 
   private go(s: Spot): void {
@@ -201,8 +232,13 @@ export class Stroll {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Escape') return this.leave();
     if (e.code === 'Space') {
-      if (document.activeElement instanceof HTMLButtonElement) return;
+      const flying = this.walk.seat !== null && this.walk.craft === 'drone';
+      if (document.activeElement instanceof HTMLButtonElement && !flying) return;
       e.preventDefault();
+      if (flying) {
+        this.keys.add(e.code);
+        return this.feed();
+      }
       if (!e.repeat) this.walk.jump();
       return;
     }
@@ -220,6 +256,7 @@ export class Stroll {
   private readonly clear = (): void => {
     this.keys.clear();
     this.stick = { x: 0, y: 0 };
+    this.lift = 0;
     this.feed();
   };
 
@@ -228,6 +265,7 @@ export class Stroll {
     i.x = this.stick.x + on('KeyD') - on('KeyA');
     i.y = this.stick.y + on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown');
     i.turn = on('ArrowLeft') - on('ArrowRight');
+    i.lift = this.lift + on('Space') - on('ShiftLeft', 'ShiftRight');
     i.run = on('ShiftLeft', 'ShiftRight') === 1 || Math.hypot(this.stick.x, this.stick.y) > 0.97;
   }
 }

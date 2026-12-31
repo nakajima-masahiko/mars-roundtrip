@@ -303,8 +303,8 @@ export class Sound {
 
   private drive: { osc: OscillatorNode; gain: GainNode } | null = null;
 
-  /** 運転する探査車のモーター。pace は 0〜1 の速さ、null で止める */
-  motor(pace: number | null): void {
+  /** 運転する乗り物のモーター。pace は 0〜1 の速さ、null で止める。base は止まっているときの音の高さ */
+  motor(pace: number | null, base = 52): void {
     if (!this.g || (pace === null && !this.drive)) return;
     const { ctx, master } = this.g, now = ctx.currentTime;
     if (!this.drive) {
@@ -319,7 +319,7 @@ export class Sound {
     }
     const on = pace !== null && this.enabled;
     this.drive.gain.gain.setTargetAtTime(on ? 0.05 + 0.1 * pace : 0, now, 0.15);
-    if (pace !== null) this.drive.osc.frequency.setTargetAtTime(52 + 74 * pace, now, 0.12);
+    if (pace !== null) this.drive.osc.frequency.setTargetAtTime(base + 74 * pace, now, 0.12);
   }
 
   /** 砂を踏む足音。宇宙服の中では、低くこもって聞こえる */

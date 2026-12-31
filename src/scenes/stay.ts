@@ -231,7 +231,7 @@ export class StayScene extends TourScene {
     const r = w.rover, ahead = 1.5;
     if (!Number.isFinite(r.x)) r.park(0, 68, -Math.PI / 2 + 0.2);
     this.settle(site, new THREE.Vector3(r.x, 0, r.z), new THREE.Vector3(r.x - Math.sin(r.yaw) * ahead, 0, r.z - Math.cos(r.yaw) * ahead), r.roll, r.steer);
-    this.dash.mesh.visible = w.seat !== null;
+    this.dash.mesh.visible = w.seat !== null && w.craft === 'rover';
     this.dash.show(r.speed, r.yaw, Math.hypot(r.x - 2, r.z - 3));
     const pace = smooth(r.speed, 1, 7);
     site.trail.mesh.visible = pace > 0;
@@ -300,6 +300,7 @@ export class StayScene extends TourScene {
       height: (x, z) => within(x, z) ? aisle : Math.hypot(x - PAD.x, z - PAD.z) < PAD.r + 0.4 ? Math.max(site.padY, f.at(x, z)) : f.at(x, z),
       // 温室の中では、通路だけを歩ける
       solid: (x, z, r) => r === undefined && within(x, z) ? Math.abs(z - GREENHOUSE.z) > 0.24 || Math.abs(x - GREENHOUSE.x + 4) > GREENHOUSE.length / 2 - 1.6 : map.solid(x, z, r),
+      tall: (x, z, r) => map.tall(x, z, r),
     };
   }
 
@@ -342,19 +343,21 @@ export class StayScene extends TourScene {
     g1.group.position.set(GREENHOUSE.x - 11, gy, GREENHOUSE.z + 0.05);
     g1.group.rotation.set(0, Math.PI, 0);
     g1.tend(c);
-    if (w.seat) this.crewOf(site, c, w.seat === 'cab');
+    const rides = w.seat && w.craft === 'rover', d = w.drone;
+    if (rides) this.crewOf(site, c, w.seat === 'cab');
     this.devil(site, 0, c, -1080 + ((c * 6) % 900), -470, w.hour === 'morning' ? 1 : 0);
     this.devil(site, 1, c, -1500 + ((c * 5) % 1200), -1250, w.hour === 'morning' ? 0.8 : 0);
-    site.drone.fly((t, out) => void out.set(4 + 44 * Math.cos(t * 0.11), 15 + 1.5 * Math.sin(t * 0.23), 18 + 34 * Math.sin(t * 0.11)), c);
+    if (w.seat && !rides) site.drone.hover(d.x, f.at(d.x, d.z) + d.up, d.z, d.yaw, clamp(d.speed * 0.017, -0.12, 0.3), clamp(d.turn * 0.16 + d.slip * 0.02, -0.3, 0.3), c);
+    else site.drone.fly((t, out) => void out.set(4 + 44 * Math.cos(t * 0.11), 15 + 1.5 * Math.sin(t * 0.23), 18 + 34 * Math.sin(t * 0.11)), c);
     const night = w.hour === 'night' ? 1 : 0, dusk = w.hour === 'evening' ? 1 : 0;
     const lamp = night ? 12 : dusk ? 1.8 : 0, high = (x: number, z: number) => f.at(x, z);
-    if (w.seat) this.beam.aim(w.x - Math.sin(w.rover.yaw) * 3, w.z - Math.cos(w.rover.yaw) * 3, w.rover.yaw, lamp, 46, 1.3, 16, high);
-    else if (!w.indoors) this.beam.aim(w.x, w.z, w.yaw + w.lean, lamp * 0.45, 15, 0.6, 5, high);
+    if (rides) this.beam.aim(w.x - Math.sin(w.rover.yaw) * 3, w.z - Math.cos(w.rover.yaw) * 3, w.rover.yaw, lamp, 46, 1.3, 16, high);
+    else if (!w.indoors && !w.seat) this.beam.aim(w.x, w.z, w.yaw + w.lean, lamp * 0.45, 15, 0.6, 5, high);
     // 砂の上を進んだ跡。舗装した発着場には残らない
     const paved = Math.hypot(w.x - PAD.x, w.z - PAD.z) < PAD.r + 2;
     this.marks.mesh.visible = true;
     if (w.seat) {
-      if (!paved) this.marks.drive(w.x, w.z, high);
+      if (!paved && rides) this.marks.drive(w.x, w.z, high);
     } else if (!paved && !w.indoors && w.lift === 0) this.marks.walk(w.x, w.z, high);
     site.sky.brightness.value = night;
     site.scene.environmentIntensity = night ? 0.09 : dusk ? 0.24 : 0.4;
@@ -378,7 +381,24 @@ export class StayScene extends TourScene {
     s.exposure = w.indoors ? (night ? 1.1 : 0.85) : night ? 2 : dusk ? 1.3 : 0.95;
     s.bloom = 0.3;
     const facing = (yaw: number, pitch: number) => s.target.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
-    if (w.seat === 'cab') {
+    if (w.seat && !rides) {
+      if (night) s.exposure *= 1.6;
+      const y = f.at(d.x, d.z) + d.up;
+      if (w.seat === 'cab') {
+        facing(w.yaw, clamp(w.pitch - 0.32, -1.5, 0.5));
+        eye.set(d.x, y - 0.75, d.z);
+        s.target.add(eye);
+        site.drone.group.visible = false;
+        s.fov = 66;
+      } else {
+        const hub = new THREE.Vector3(d.x, y + 0.6, d.z);
+        facing(d.trail + w.look, clamp(w.pitch - 0.34, -1.3, 0.05));
+        eye.copy(hub).addScaledVector(s.target, -10);
+        eye.y = Math.max(eye.y, f.at(eye.x, eye.z) + 1);
+        s.target.copy(hub);
+        s.fov = 56;
+      }
+    } else if (w.seat === 'cab') {
       // 車体の傾きも一緒に感じるように、車の向きを基準に見る
       const g = site.rover.group;
       eye.copy(g.localToWorld(new THREE.Vector3(0.5, 2.42, 1.6)));
