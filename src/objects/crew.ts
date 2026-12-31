@@ -36,6 +36,8 @@ export interface Crew {
   float(t: number, reach: number): void;
   /** 足を伸ばして座り、両手に持ったものを読む。ときどき窓へ目を上げる */
   rest(t: number): void;
+  /** 立って、右手に摘んだものを顔へ寄せる。k が 0 で、前の茎へ手を伸ばす */
+  smell(t: number, k: number): void;
   /** 走る */
   run(phase: number): void;
   /** 右手。持ち物をここへ付ける */
@@ -80,6 +82,9 @@ const ball = (r: number) => new THREE.SphereGeometry(r, 24, 18);
 
 const bell = (x: number, w: number) => Math.exp(-((x / w) ** 2));
 
+/** 口もとの、かすかなほほえみ。口の端を持ち上げる */
+const smile = (x: number) => Math.min(0.0065, 17 * x * x);
+
 /** 頭の表面。d は中心からの向き、lift は表面からの高さ。首のつけ根が原点 */
 function headPoint(d: THREE.Vector3, lift = 0): THREE.Vector3 {
   const { x, y, z } = d;
@@ -89,14 +94,14 @@ function headPoint(d: THREE.Vector3, lift = 0): THREE.Vector3 {
   let py = 0.1 + y * (y > 0 ? 0.116 : 0.102);
   let pz = z * (z > 0 ? 0.086 : 0.1) + 0.002 + low * front * 0.006;
   if (z > 0) {
-    const side = Math.abs(px), h = py;
+    const side = Math.abs(px), h = py, m = h - smile(px);
     // 鼻すじ、鼻先、目のくぼみ、ほお、くちびる、あご先
     pz += 0.0155 * bell(side, 0.0095) * smooth(h, 0.066, 0.078) * (1 - smooth(h, 0.078, 0.122));
     pz += 0.004 * bell(side, 0.017) * bell(h - 0.075, 0.009);
     pz -= 0.0062 * bell(side - 0.031, 0.017) * bell(h - 0.108, 0.013);
     pz += 0.003 * bell(side - 0.036, 0.018) * bell(h - 0.079, 0.018);
-    pz += 0.0034 * bell(px, 0.018) * (bell(h - 0.0525, 0.0045) + bell(h - 0.0425, 0.0052));
-    pz -= 0.0022 * bell(px, 0.02) * bell(h - 0.0475, 0.0022);
+    pz += 0.0034 * bell(px, 0.018) * (bell(m - 0.0525, 0.0045) + bell(m - 0.0425, 0.0052));
+    pz -= 0.0022 * bell(px, 0.022) * bell(m - 0.0475, 0.0022);
     pz += 0.0045 * bell(px, 0.022) * bell(h - 0.018, 0.012);
   }
   const p = new THREE.Vector3(px, py, pz);
@@ -135,10 +140,10 @@ function skull(skin: number): THREE.BufferGeometry {
   return sculpt(60, 48, (d) => headPoint(d), (p) => {
     c.copy(base);
     if (p.z > 0.04) {
-      const side = Math.abs(p.x);
+      const side = Math.abs(p.x), m = p.y - smile(p.x);
       c.lerp(flush, 0.55 * (bell(side - 0.04, 0.018) * bell(p.y - 0.075, 0.018) + bell(side, 0.012) * bell(p.y - 0.075, 0.01)));
-      c.lerp(lip, 0.85 * bell(p.x, 0.0195) ** 1.5 * Math.max(bell(p.y - 0.0525, 0.005), bell(p.y - 0.0425, 0.0055)));
-      c.multiplyScalar(1 - 0.4 * bell(p.x, 0.02) * bell(p.y - 0.0475, 0.0018));
+      c.lerp(lip, 0.85 * bell(p.x, 0.0195) ** 1.5 * Math.max(bell(m - 0.0525, 0.005), bell(m - 0.0425, 0.0055)));
+      c.multiplyScalar(1 - 0.4 * bell(p.x, 0.023) * bell(m - 0.0475, 0.0018));
     }
     return c;
   });
@@ -238,7 +243,7 @@ export function createCrew(look: CrewLook): Crew {
   torso.add(trim, lathe([[0.15, 1.012], [0.151, 1.016], [0.151, 1.048], [0.15, 1.052]]), [0, 0, 0], [1.07, 1, 0.73]);
   torso.add(trim, lathe([[0.06, 1.425], [0.072, 1.43], [0.066, 1.468], [0.055, 1.47]]), [0, 0, 0], [1, 1, 0.95]);
   // 背中の切り替え
-  torso.add(trim, new RoundedBoxGeometry(0.2, 0.035, 0.016, 2, 0.007), [0, 1.33, -0.111], [1, 1, 1], [0.1, 0, 0]);
+  torso.add(trim, new RoundedBoxGeometry(0.12, 0.03, 0.014, 2, 0.006), [0, 1.33, -0.1155], [1, 1, 1], [0.1, 0, 0]);
   torso.add(skin, lathe([[0.05, 1.42], [0.047, 1.5], [0.055, 1.56], [0.001, 1.57]]), [0, 0, -0.004]);
   hips.add(torso.build(mat));
 
@@ -249,7 +254,7 @@ export function createCrew(look: CrewLook): Crew {
     head.add(0xeee8e0, ball(0.0125), [s * 0.0305, 0.1075, 0.0815], [1.12, 0.62, 0.5], [0, s * 0.22, 0]);
     head.add(0x2a1a12, ball(0.0062), [s * 0.0302, 0.1075, 0.0868], [1, 1.05, 0.4], [0, s * 0.18, 0]);
     head.add(0x120c0a, new RoundedBoxGeometry(0.0275, 0.0034, 0.006, 1, 0.0015), [s * 0.0302, 0.1152, 0.0818], [0.92, 1, 1], [0, s * 0.36, -s * 0.1]);
-    head.add(new THREE.Color(hair).lerp(new THREE.Color(skin), 0.15).getHex(), new RoundedBoxGeometry(0.031, 0.0056, 0.007, 1, 0.0025), [s * 0.032, 0.131, 0.0818], [0.95, 1, 0.9], [-0.15, s * 0.42, -s * 0.1]);
+    head.add(new THREE.Color(hair).lerp(new THREE.Color(skin), 0.15).getHex(), new RoundedBoxGeometry(0.031, 0.0056, 0.007, 1, 0.0025), [s * 0.032, 0.131, 0.0818], [0.95, 1, 0.9], [-0.15, s * 0.42, s * 0.03]);
     // 耳
     head.add(skin, ball(0.021), [s * 0.0765, 0.094, -0.008], [0.36, 1.12, 0.72], [0, s * 0.35, 0]);
     head.add(new THREE.Color(skin).multiplyScalar(0.72).getHex(), ball(0.012), [s * 0.0815, 0.096, -0.004], [0.3, 1.1, 0.7], [0, s * 0.35, 0]);
@@ -356,6 +361,13 @@ export function createCrew(look: CrewLook): Crew {
       arms[1]![1].rotation.z = -0.4;
       const up = Math.max(0, Math.min(1, (Math.sin(t * 0.62 - 1.2) - 0.2) * 2.2));
       neck.rotation.set(0.36 - 0.34 * up, 0.62 * up, 0.04);
+    },
+    smell(t, k) {
+      hips.position.set(0, 0, 0);
+      hips.rotation.set(0.05 - 0.05 * k, 0.05 * Math.sin(t * 0.6), 0);
+      set(0, 0.03, 0.04, -0.62, -1.15, 0.12);
+      set(1, -0.05, 0.05, -1.25 + 0.42 * k, -0.45 - 1.62 * k, 0.12 - 0.3 * k);
+      neck.rotation.set(0.05 + 0.13 * k + 0.02 * Math.sin(t * 1.5), -0.1 * k, 0.05 * k);
     },
     run(p) {
       for (const i of [0, 1]) {

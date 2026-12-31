@@ -190,6 +190,7 @@ export class LandingScene extends SpaceScene {
     site.base.setGrow(1);
     site.base.dish.rotation.set(-0.7, 2.2, 0);
     site.crew.forEach((c) => (c.group.visible = false));
+    site.gardeners.forEach((c) => (c.group.visible = false));
     site.rover.group.position.set(58, site.field.at(58, -34), -34);
     site.rover.group.rotation.set(0, 1.9, 0);
 

@@ -128,6 +128,7 @@ export class AscentScene extends SpaceScene {
     site.base.setGrow(1);
     site.base.dish.rotation.set(-0.5, 1.4, 0);
     site.crew.forEach((c) => (c.group.visible = false));
+    site.gardeners.forEach((c) => (c.group.visible = false));
     site.rover.group.position.set(96, site.field.at(96, -44), -44);
     site.rover.group.rotation.set(0, 1.9, 0);
     s.near = 0.4;

@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, float, uv, vec3, vec4 } from 'three/tsl';
 import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
 import { DISH, GREENHOUSE, type Astronaut } from '../objects/base';
+import type { Crew } from '../objects/crew';
 import { environment } from '../objects/env';
 import { Tag } from '../objects/label';
 import { Lounge } from '../objects/lounge';
@@ -14,6 +15,8 @@ import { TourScene, type Shot } from './types';
 
 /** 最初の一歩の長さ */
 const STEP = 10;
+/** 温室の中へ切り替える時刻 */
+const GARDEN = 30;
 /** 掘り出した氷の近景へ切り替える時刻 */
 const CORE = 48.5;
 /** 砂嵐の途中で、部屋の中へ切り替える時刻 */
@@ -147,6 +150,30 @@ export class StayScene extends TourScene {
     s.exposure = 1;
   }
 
+  /** 温室の通路。摘んだトマトの匂いをかぐ */
+  private garden(site: MarsSite, t: number, s: Shot): void {
+    const v = ramp(t, GARDEN, 38), y = site.field.at(GREENHOUSE.x, GREENHOUSE.z) + 0.28, x = GREENHOUSE.x - 3;
+    const [a, b] = site.gardeners as [Crew, Crew];
+    site.crew[0]!.group.visible = false;
+    a.group.visible = b.group.visible = true;
+    a.group.position.set(x, y, GREENHOUSE.z + 0.06);
+    a.group.rotation.y = Math.PI - 0.7 - 0.5 * smooth(v, 0.18, 0.45);
+    a.smell(t, smooth(v, 0.2, 0.45));
+    b.group.position.set(x - 3.1, y, GREENHOUSE.z + 0.05);
+    b.group.rotation.y = Math.PI;
+    b.tend(t);
+    s.cut = 9;
+    s.control = 'look';
+    s.floor = undefined;
+    s.near = 0.05;
+    s.position.set(x + lerp(2.15, 1.7, ease(v)), y + 1.56, GREENHOUSE.z + lerp(0.2, 0.14, v));
+    s.target.set(x, y + 1.38, GREENHOUSE.z - 0.02);
+    s.breadth = 0.3;
+    s.fov = 50;
+    s.exposure = 0.8;
+    s.bloom = 0.16;
+  }
+
   /** 筒形の氷を、日の光にかざす */
   private iceCore(site: MarsSite, t: number, s: Shot): void {
     const v = ramp(t, CORE, 56), k = 0.5 * smooth(v, 0.12, 0.5);
@@ -188,7 +215,7 @@ export class StayScene extends TourScene {
     site.core.visible = false;
     this.indoors = t >= INDOORS && t < 90;
     let fade = 0;
-    for (const c of [0, STEP, 22, 38, CORE, 56, 74, INDOORS, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
+    for (const c of [0, STEP, 22, GARDEN, 38, CORE, 56, 74, INDOORS, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
     s.fade = ease(fade);
 
     site.lander.body.visible = true;
@@ -202,6 +229,7 @@ export class StayScene extends TourScene {
     site.trail.mesh.visible = false;
     site.trail.time.value = site.storm.time.value = t;
     site.crew.forEach((c) => (c.group.visible = false));
+    site.gardeners.forEach((c) => (c.group.visible = false));
     site.sky.brightness.value = 0;
     site.scene.environmentIntensity = 0.4;
     site.base.setGrow(1);
@@ -235,6 +263,7 @@ export class StayScene extends TourScene {
       s.fov = 46;
       s.exposure = 0.95;
       this.stand(site, 0, -31 + (t - 22) * 0.16, 25.2, -1.2 + 0.0, t * 3.6, 0.7);
+      if (t >= GARDEN) this.garden(site, t, s);
     } else if (t < 56) {
       // 氷の採掘と探査車
       const u = t - 38;
