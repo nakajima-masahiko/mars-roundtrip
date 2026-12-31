@@ -311,18 +311,29 @@ export function createEarth(day: THREE.Texture, mask: THREE.Texture, steps: numb
 
       // 夜の街明かり
       const night = smoothstep(0.02, -0.14, mu);
-      const lamp = m0.r.mul(m0.r).mul(2.2).add(m0.r.sub(0.05).max(0).mul(0.14)).mul(water.mul(0.8).oneMinus()).toVar();
-      if (detail) {
-        // 近くでは、街の光を細かな粒に分ける
-        const s = mx_noise_float(p.mul(5200)).mul(0.6).add(mx_noise_float(p.mul(1900)).mul(0.6));
-        lamp.mulAssign(mix(float(1), smoothstep(-0.25, 0.7, s).mul(3.6).add(0.12), smoothstep(0.6, 0.12, dist)));
-      }
-      ground.addAssign(vec3(1.25, 0.78, 0.4).mul(lamp).mul(night).mul(cloud.mul(0.85).oneMinus()));
+      const urban = m0.r.mul(water.mul(0.8).oneMinus()).toVar();
+      const lamp = vec3(1.25, 0.78, 0.4).mul(urban.mul(urban).mul(2.2).add(urban.sub(0.05).max(0).mul(0.14))).toVar();
+      if (detail) If(night.mul(urban).greaterThan(0.002), () => {
+        // 近くでは、明るい中心街、網の目に伸びる幹線道路、郊外に散らばる町に分ける
+        const grain = mx_noise_float(p.mul(5200)).toVar();
+        const dust = mx_noise_float(p.mul(9500)).toVar();
+        const block = mx_noise_float(p.mul(1150)).toVar();
+        const route = smoothstep(0.09, 0, mx_noise_float(p.mul(430)).abs()).toVar();
+        const dense = urban.add(block.mul(0.34)).toVar();
+        const core = smoothstep(0.42, 0.9, dense).toVar();
+        // 暗い場所ほど、強い粒だけが残る
+        const town = smoothstep(0.46, 0.86, grain.mul(0.75).add(dust.mul(0.55)).add(dense.mul(0.75)).add(route.mul(0.3))).mul(smoothstep(0.03, 0.2, urban));
+        const close = vec3(1.3, 0.62, 0.24).mul(urban.mul(urban).mul(0.24).mul(block.add(0.9)).add(route.mul(urban).mul(0.09)))
+          .add(vec3(1.5, 0.92, 0.46).mul(town.mul(1.5)))
+          .add(vec3(1.7, 1.35, 0.92).mul(core).mul(dust.mul(1.2).add(0.8).max(0.15)).mul(1.5));
+        lamp.assign(mix(lamp, close, smoothstep(0.6, 0.12, dist)));
+      });
+      ground.addAssign(lamp.mul(night).mul(cloud.mul(0.85).oneMinus()));
 
       const cloudLight = sunAt(float(7), mu.add(0.03));
       const cl = cloudLight.mul(smoothstep(-0.04, 0.45, mu).mul(0.85).add(mu.max(0).mul(0.25))).mul(slope).add(skyLight.mul(1.4)).div(PI).mul(0.98);
       // 月明かりでうっすら見える夜の地表と雲
-      const moonlit = mix(albedo.mul(1.2), vec3(0.75), cloud).mul(vec3(0.011, 0.016, 0.026)).mul(night).toVar();
+      const moonlit = mix(albedo.mul(1.2), vec3(0.75), cloud).mul(vec3(0.034, 0.047, 0.072)).mul(night).toVar();
       if (detail) {
         // 雲の中で光る遠い雷。区画ごとに、決まった間隔で光る
         const g3 = p.mul(30).toVar();

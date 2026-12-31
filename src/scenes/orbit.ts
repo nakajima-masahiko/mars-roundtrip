@@ -14,6 +14,8 @@ const DEG = Math.PI / 180;
 export class OrbitScene extends SpaceScene {
   private earth!: Planet;
   private ship!: FullShip;
+  /** 夜明け前の船を浮かび上がらせる月明かり */
+  private readonly moon = new THREE.DirectionalLight(0xa9c2f0, 0);
 
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
@@ -25,7 +27,8 @@ export class OrbitScene extends SpaceScene {
     this.planets = [this.earth];
     await breathe();
     this.ship = createFullShip();
-    this.scene.add(this.earth.mesh, this.ship.group);
+    this.moon.position.set(-70, 60, -90);
+    this.scene.add(this.earth.mesh, this.ship.group, this.moon, this.moon.target);
     await breathe();
     this.scene.environment = environment(renderer, {
       sun: new THREE.Vector3(0.3, 0.6, 0.7), planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.33, planetColor: [0.34, 0.46, 0.66], sunPower: 0,
@@ -49,6 +52,7 @@ export class OrbitScene extends SpaceScene {
     const warm = 1 - smooth(e / DEG, -19, -13);
     this.sun.intensity = 3.6 * lit;
     this.sun.color.setRGB(1, 0.95 - 0.33 * warm, 0.88 - 0.58 * warm);
+    this.moon.intensity = 0.34 * (1 - smooth(e / DEG, -17, -4));
     this.scene.environmentIntensity = 0.075 + 0.9 * smooth(e / DEG, -14, 22);
     this.sky.brightness.value = 1 - 0.75 * smooth(e / DEG, -18, 0);
 

@@ -50,6 +50,9 @@ export class StayScene extends TourScene {
   }
 
   private readonly camA = track([[0, 74, 21, 66], [12, 40, 13, 60], [22, 6, 9, 52]]);
+  /** 無人ヘリコプターの道のり */
+  private readonly flyA = track([[0, 36, 17, 26], [8, 18, 14.5, 31], [15, -8, 13, 28], [23, -40, 15, 10]]);
+  private readonly flyC = track([[38, 30, 13, 26], [47, 46, 11.5, 33], [57, 70, 12, 28]]);
   private readonly camB = track([[22, -52, 3.4, 30], [38, -34, 2.6, 25.5]]);
   private readonly camE = track([[74, -34, 3.1, 42], [90, -22, 3.4, 40]]);
   private readonly camF = track([[90, 40, 4, 40], [110, 28, 7, 56]]);
@@ -110,6 +113,7 @@ export class StayScene extends TourScene {
     site.evening.visible = false;
     s.narrow = s.breadth = undefined;
     for (const d of site.devils) d.mesh.visible = false;
+    site.drone.group.visible = false;
     let fade = 0;
     for (const c of [0, 22, 38, 56, 74, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
     s.fade = ease(fade);
@@ -141,6 +145,7 @@ export class StayScene extends TourScene {
       s.cut = 0;
       this.devil(site, 0, t, -1080 + t * 6, -470 - t * 8, 1);
       this.devil(site, 1, t, -1500 + t * 5, -1250, 0.8);
+      site.drone.fly(this.flyA, t);
       this.camA(t, s.position);
       s.target.set(lerp(-4, -16, t / 22), 3, lerp(4, 6, t / 22));
       s.fov = 44;
@@ -173,6 +178,7 @@ export class StayScene extends TourScene {
       this.stand(site, 1, 57.5, 57.4, 2.6, Math.sin(t * 1.4), 0.35);
       s.cut = 2;
       this.devil(site, 0, t, -440 + u * 7, -1010 + u * 2, 1);
+      site.drone.fly(this.flyC, t);
       s.position.set(lerp(72, 67.5, ease(u / 18)), 0, lerp(78, 65.5, ease(u / 18)));
       s.position.y = f.at(s.position.x, s.position.z) + 2.1;
       s.target.set(lerp(50, 59.5, ease(u / 18)), f.at(57, 54) + lerp(2.6, 3.1, ease(u / 18)), lerp(56, 53, ease(u / 18)));
