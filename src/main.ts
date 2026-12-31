@@ -1,0 +1,99 @@
+import { App } from './app';
+import { Assets } from './core/assets';
+import { Engine } from './core/engine';
+import { pickQuality } from './core/quality';
+import type { SceneId } from './core/tour';
+import { ViewControl } from './core/view';
+import type { SceneContext, TourScene } from './scenes/types';
+import { showFallback, UI } from './ui/ui';
+
+type SceneClass = new (c: SceneContext) => TourScene;
+
+/** 場面のコードは必要になったときに読み込む */
+const lazy = (get: () => Promise<SceneClass>) => (ctx: SceneContext) => async () => {
+  const S = await get();
+  const s = new S(ctx);
+  await s.load();
+  return s;
+};
+
+/** 開始前の画面の背景に使う時刻 */
+const INTRO_TIME = 50;
+
+const orbit = lazy(() => import('./scenes/orbit').then((m) => m.OrbitScene));
+const departure = lazy(() => import('./scenes/departure').then((m) => m.DepartureScene));
+const arrival = lazy(() => import('./scenes/arrival').then((m) => m.ArrivalScene));
+const cruise = lazy(() => import('./scenes/cruise').then((m) => m.CruiseScene));
+const FACTORIES: Record<SceneId, (ctx: SceneContext) => () => Promise<TourScene>> = {
+  orbit, departure, cruise, arrival, landing: orbit, stay: orbit, ascent: orbit, return: orbit,
+};
+
+const memory = {
+  get(k: string): string | null {
+    try { return localStorage.getItem(`mars-${k}`); } catch { return null; }
+  },
+  set(k: string, v: string | null): void {
+    try {
+      if (v === null) localStorage.removeItem(`mars-${k}`);
+      else localStorage.setItem(`mars-${k}`, v);
+    } catch { /* 保存できない環境では何もしない */ }
+  },
+};
+
+async function boot(): Promise<void> {
+  const q = new URLSearchParams(location.search);
+  const shot = q.has('shot');
+  const canvas = document.getElementById('view') as HTMLCanvasElement;
+  const quality = pickQuality(q.get('quality') ?? memory.get('quality'));
+  const useWebGL = q.get('renderer') === 'webgl' || memory.get('renderer') === 'webgl';
+  let engine: Engine;
+  try {
+    engine = await Engine.create(canvas, quality, useWebGL);
+  } catch (e) {
+    console.error(e);
+    showFallback('この端末では3Dを表示できませんでした。');
+    return;
+  }
+  if (shot && engine.backend === 'WebGPU') engine.useOffscreen();
+
+  const assets = new Assets(quality);
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const app = new App(engine, assets, new ViewControl(canvas), { renderer: engine.renderer, assets, quality, reducedMotion }, FACTORIES);
+  const ui = new UI(app, { enabled: false, toggle() {} }, () => {});
+  let attempts = 0;
+  app.onError = (e) => {
+    console.error(e);
+    if (++attempts >= 4) ui.fail('データを読み込めませんでした。通信の状態を確かめて、もう一度お試しください。');
+  };
+  assets.onProgress = (d, t) => ui.progress(d, t);
+  app.onFrame = (p, day, s, scene) => ui.update(p, day, s, scene);
+  ui.onQuality((level) => {
+    memory.set('quality', level);
+    memory.set('resume', String(app.time));
+    location.reload();
+  });
+  // WebGPU の装置が失われたら、WebGL 2 で同じ場所から描き直す
+  engine.renderer.onDeviceLost = (info) => {
+    console.error('描画装置が停止しました', info);
+    memory.set('resume', String(app.time));
+    if (engine.backend === 'WebGPU') {
+      memory.set('renderer', 'webgl');
+      location.reload();
+    } else {
+      ui.fail('描画が止まりました。もう一度試すか、画質を下げてください。');
+    }
+  };
+  Object.assign(window, { __app: app });
+
+  const resume = Number(memory.get('resume') ?? q.get('t') ?? NaN);
+  memory.set('resume', null);
+  if (Number.isFinite(resume)) app.seek(resume);
+  else app.time = shot ? 0 : INTRO_TIME;
+  app.start(shot);
+  if (shot) return;
+  await app.prepare(app.sceneId);
+  ui.ready();
+  if (Number.isFinite(resume)) ui.begin(resume);
+}
+
+void boot();

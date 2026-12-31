@@ -1,0 +1,108 @@
+/** ツアーの構成。時刻（秒）だけを入力とし、場面、経過日数、字幕を決める */
+export type SceneId = 'orbit' | 'departure' | 'cruise' | 'arrival' | 'landing' | 'stay' | 'ascent' | 'return';
+
+export interface Chapter {
+  id: SceneId;
+  title: string;
+  start: number;
+  duration: number;
+  /** [場面内の秒, 経過日数] の折れ線 */
+  days: readonly (readonly [number, number])[];
+}
+
+const define = (list: Omit<Chapter, 'start'>[]): Chapter[] => {
+  let start = 0;
+  return list.map((c) => {
+    const out = { ...c, start };
+    start += c.duration;
+    return out;
+  });
+};
+
+export const CHAPTERS: readonly Chapter[] = define([
+  { id: 'orbit', title: '地球周回軌道', duration: 60, days: [[0, 0], [60, 0]] },
+  { id: 'departure', title: '地球出発', duration: 40, days: [[0, 0], [22, 0.01], [24, 0.6], [40, 4]] },
+  { id: 'cruise', title: '往路の航行', duration: 70, days: [[0, 4], [30, 110], [30.01, 110], [70, 196]] },
+  { id: 'arrival', title: '火星到着', duration: 60, days: [[0, 197], [20, 199.9], [60, 200]] },
+  { id: 'landing', title: '降下と着陸', duration: 60, days: [[0, 200.5], [60, 200.51]] },
+  {
+    id: 'stay', title: '火星滞在', duration: 110,
+    days: [[0, 201], [22, 240], [22.01, 300], [38, 310], [38.01, 380], [56, 384], [56.01, 443], [74, 443.4], [74.01, 640], [90, 652], [90.01, 751.9], [110, 752]],
+  },
+  { id: 'ascent', title: '火星出発', duration: 50, days: [[0, 752.6], [22, 752.61], [22.01, 752.9], [50, 753]] },
+  { id: 'return', title: '復路と帰還', duration: 90, days: [[0, 754], [22, 950], [22.01, 952.95], [90, 953]] },
+]);
+
+export const DURATION = CHAPTERS.reduce((s, c) => s + c.duration, 0);
+
+export interface TourPoint {
+  chapter: Chapter;
+  index: number;
+  /** 場面内の秒 */
+  local: number;
+}
+
+export function locate(t: number): TourPoint {
+  const x = Math.min(DURATION, Math.max(0, t));
+  let index = CHAPTERS.length - 1;
+  while (index > 0 && x < CHAPTERS[index]!.start) index--;
+  const chapter = CHAPTERS[index]!;
+  return { chapter, index, local: x - chapter.start };
+}
+
+export function missionDay({ chapter, local }: TourPoint): number {
+  const k = chapter.days;
+  for (let i = 1; i < k.length; i++) {
+    const [t0, d0] = k[i - 1]!;
+    const [t1, d1] = k[i]!;
+    if (local <= t1) return d0 + ((d1 - d0) * (local - t0)) / (t1 - t0);
+  }
+  return k[k.length - 1]![1];
+}
+
+export interface Caption {
+  scene: SceneId;
+  from: number;
+  to: number;
+  text: string;
+}
+
+const c = (scene: SceneId, from: number, to: number, text: string): Caption => ({ scene, from, to, text });
+
+export const CAPTIONS: readonly Caption[] = [
+  c('orbit', 7, 15, '2035年6月。高度400キロの地球周回軌道。'),
+  c('orbit', 17, 27, '往還船「かなた」。6人を乗せて、火星へ行って帰ってくるための船です。'),
+  c('orbit', 30, 40, '半径38メートルの輪が毎分3回まわり、火星と同じ重さを中につくります。'),
+  c('orbit', 44, 55, '行きに200日、滞在に553日、帰りに200日。953日の旅が始まります。'),
+  c('departure', 2, 10, '主エンジン点火。秒速3.64キロを足して、地球の重力を振り切ります。'),
+  c('departure', 25, 36, '月の軌道を越えると、地球はもう片手で隠せる大きさです。'),
+  c('cruise', 3, 13, '火星への道は直線ではありません。太陽をまわりながら、火星の行く先で落ち合います。'),
+  c('cruise', 17, 27, '地球から火星へ効率よく飛べる時期は、約26か月に一度しか来ません。'),
+  c('cruise', 32, 42, '回る居住区の中では、床が足を押し返します。重さは地球の約4割。'),
+  c('cruise', 47, 57, '窓の外で、地球はほかの星と見分けのつかない点になりました。'),
+  c('arrival', 3, 12, '出発から199日。赤い点だった火星が、ひとつの世界になります。'),
+  c('arrival', 20, 31, 'マリネリス峡谷。長さは4000キロ、日本列島より長い大地の裂け目です。'),
+  c('arrival', 42, 53, '逆向きにエンジンを噴き、火星の重力につかまえてもらいます。'),
+  c('landing', 2, 10, '6人は着陸船「いさご」に乗り移り、火星の空へ。'),
+  c('landing', 13, 23, '薄い大気が機体の前で押しつぶされ、光る熱の膜になります。'),
+  c('landing', 28, 37, '空気は地球の100分の1以下。パラシュートだけでは止まれません。'),
+  c('landing', 46, 56, '着陸。アルカディア平原、2036年1月12日。'),
+  c('stay', 3, 13, 'アルカディア基地。先に届いた荷物が、553日の家になります。'),
+  c('stay', 24, 34, '温室では、葉物と豆と芋が育ちます。青い匂いのする、ただひとつの部屋です。'),
+  c('stay', 40, 51, '地面の下には氷があります。掘り出した氷は、水と空気と帰りの燃料になります。'),
+  c('stay', 58, 70, '443日目。地球は太陽の向こう側。「おはよう」が届くまで22分、返事はさらに22分後。'),
+  c('stay', 76, 87, '砂嵐の季節。太陽が薄れ、基地は明かりを落として待ちます。'),
+  c('stay', 94, 106, '最後の夕暮れ。火星の夕日は、青い。'),
+  c('ascent', 3, 13, '753日目。火星でつくった燃料で、火星を離れます。'),
+  c('ascent', 26, 36, '軌道で553日待っていた「かなた」に、6人が帰ってきます。'),
+  c('ascent', 40, 48, '結合を確認。次の行き先は、地球。'),
+  c('return', 3, 14, 'さらに200日。青い点が、少しずつ、帰る場所の形になります。'),
+  c('return', 24, 33, '帰還カプセルに乗り移り、「かなた」と別れます。'),
+  c('return', 37, 47, '秒速11.6キロ。大気との摩擦ではなく、押しつぶされた空気の熱が機体を包みます。'),
+  c('return', 54, 62, 'パラシュート、開傘。'),
+  c('return', 68, 76, '2038年2月3日。953日ぶりの、海の音。'),
+];
+
+export function captionAt({ chapter, local }: TourPoint): Caption | undefined {
+  return CAPTIONS.find((k) => k.scene === chapter.id && local >= k.from && local < k.to);
+}

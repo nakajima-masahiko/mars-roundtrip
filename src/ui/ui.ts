@@ -1,0 +1,242 @@
+import './style.css';
+import type { App } from '../app';
+import { CHAPTERS, DURATION, captionAt, locate, type TourPoint } from '../core/tour';
+import { telemetry } from '../orbit/mission';
+import type { Shot, TourScene } from '../scenes/types';
+import { formatDelay, formatKm } from './format';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const ICON = {
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4.2v14H6zM13.8 5H18v14h-4.2z"/></svg>',
+  prev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2.500v14H5zM19 5v14L8.500 12z"/></svg>',
+  next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.500 5H19v14h-2.500zM5 5v14l10.500-7z"/></svg>',
+  on: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4.500v-15L8 9zM15.500 8.200v7.600a4.500 4.500 0 0 0 0-7.600zM15.500 4.300v2a6.500 6.500 0 0 1 0 11.400v2a8.500 8.500 0 0 0 0-15.400z"/></svg>',
+  off: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4.500v-15L8 9zM21 9.400 19.600 8 17.500 10.100 15.400 8 14 9.400l2.100 2.100-2.100 2.100 1.400 1.400 2.100-2.100 2.100 2.100 1.400-1.400-2.100-2.100z"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 10h2v7h-2zM11 6.500h2v2h-2zM12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z"/></svg>',
+};
+
+const formatClock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+export interface SoundControl {
+  readonly enabled: boolean;
+  toggle(): void;
+}
+
+export class UI {
+  private caption = '';
+  private lastInput = 0;
+  private hudKey = '';
+  private hideAll = false;
+  private segments: HTMLElement[] = [];
+  private started = false;
+
+  constructor(private app: App, private sound: SoundControl, private wake: () => void) {
+    $('prev').innerHTML = ICON.prev;
+    $('next').innerHTML = ICON.next;
+    $('menu').innerHTML = ICON.menu;
+    this.segments = CHAPTERS.map((c) => {
+      const i = document.createElement('i');
+      i.style.setProperty('--w', String(c.duration));
+      $('chapters').append(i);
+      return i;
+    });
+    const seek = $<HTMLInputElement>('seek');
+    seek.max = String(DURATION);
+    seek.addEventListener('input', () => app.seek(+seek.value));
+    $('start').addEventListener('click', () => this.begin());
+    $('again').addEventListener('click', () => {
+      app.seek(0);
+      this.setPlaying(true);
+    });
+    $('play').addEventListener('click', () => this.toggle());
+    $('prev').addEventListener('click', () => this.jump(-1));
+    $('next').addEventListener('click', () => this.jump(1));
+    $('recenter').addEventListener('click', () => app.view.reset());
+    $('speed').addEventListener('click', () => {
+      app.speed = app.speed === 1 ? 2 : app.speed === 2 ? 0.5 : 1;
+      $('speed').textContent = `${app.speed}×`;
+    });
+    $('sound').addEventListener('click', () => this.toggleSound());
+    const about = $<HTMLDialogElement>('about');
+    $('menu').addEventListener('click', () => about.showModal());
+    about.addEventListener('click', (e) => e.target === about && about.close());
+    $('retry').addEventListener('click', () => location.reload());
+
+    const touch = () => void (this.lastInput = performance.now());
+    for (const e of ['pointermove', 'pointerdown', 'keydown']) addEventListener(e, touch, { passive: true });
+    this.bindTap();
+    addEventListener('keydown', (e) => this.key(e));
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && app.playing) this.setPlaying(false);
+    });
+    this.refreshButtons();
+  }
+
+  /** 画面をさわっただけ（ドラッグではない）なら、操作部を出し入れする */
+  private bindTap(): void {
+    const el = $('view');
+    let x = 0, y = 0, t = 0, wasQuiet = false;
+    el.addEventListener('pointerdown', (e) => {
+      [x, y, t] = [e.clientX, e.clientY, performance.now()];
+      wasQuiet = document.body.classList.contains('quiet');
+    });
+    el.addEventListener('pointerup', (e) => {
+      if (Math.hypot(e.clientX - x, e.clientY - y) > 8 || performance.now() - t > 350 || !this.started) return;
+      if (e.pointerType === 'mouse') this.toggle();
+      else if (!wasQuiet && this.app.playing) this.lastInput = -1e9;
+    });
+  }
+
+  private key(e: KeyboardEvent): void {
+    if (e.ctrlKey || e.metaKey || e.altKey || !this.started || $<HTMLDialogElement>('about').open) return;
+    const onSeek = document.activeElement === $('seek');
+    const turn = 0.06;
+    const actions: Record<string, () => void> = {
+      ' ': () => this.toggle(),
+      ArrowLeft: () => (e.shiftKey ? this.jump(-1) : this.app.seek(this.app.time - 5)),
+      ArrowRight: () => (e.shiftKey ? this.jump(1) : this.app.seek(this.app.time + 5)),
+      a: () => this.app.view.rotate(-turn, 0),
+      d: () => this.app.view.rotate(turn, 0),
+      w: () => this.app.view.rotate(0, turn),
+      s: () => this.app.view.rotate(0, -turn),
+      m: () => this.toggleSound(),
+      h: () => void (this.hideAll = !this.hideAll),
+    };
+    const fn = actions[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (!fn) return;
+    // ボタンの上でのスペースは、そのボタンを押す操作として扱う
+    if (e.key === ' ' && document.activeElement instanceof HTMLButtonElement) return;
+    if (onSeek && e.key.startsWith('Arrow') && !e.shiftKey) return;
+    e.preventDefault();
+    fn();
+  }
+
+  progress(done: number, total: number): void {
+    if (!this.started && $<HTMLButtonElement>('start').disabled) $('startlabel').textContent = `読み込み中 ${Math.round((done / Math.max(1, total)) * 100)}%`;
+  }
+
+  ready(): void {
+    $<HTMLButtonElement>('start').disabled = false;
+    $('startlabel').textContent = '出発する';
+    $('tech').textContent = `描画方式: ${this.app.engine.backend}`;
+    for (const r of document.querySelectorAll<HTMLInputElement>('#quality input')) r.checked = r.value === this.app.engine.quality.level;
+  }
+
+  onQuality(fn: (level: string) => void): void {
+    $('quality').addEventListener('change', (e) => fn((e.target as HTMLInputElement).value));
+  }
+
+  begin(at?: number): void {
+    this.started = true;
+    $('intro').classList.add('gone');
+    $('intro').setAttribute('inert', '');
+    $('hud').hidden = $('bar').hidden = false;
+    this.app.seek(at ?? 0);
+    this.lastInput = performance.now();
+    this.setPlaying(true);
+    this.wake();
+  }
+
+  private toggle(): void {
+    if (this.app.time >= DURATION) this.app.seek(0);
+    this.setPlaying(!this.app.playing);
+  }
+
+  private toggleSound(): void {
+    this.sound.toggle();
+    this.refreshButtons();
+  }
+
+  setPlaying(on: boolean): void {
+    this.app.playing = on;
+    this.refreshButtons();
+  }
+
+  private jump(dir: number): void {
+    const p = locate(this.app.time);
+    const back = dir < 0 && p.local > 3;
+    const i = Math.min(CHAPTERS.length - 1, Math.max(0, p.index + (back ? 0 : dir)));
+    this.app.seek(CHAPTERS[i]!.start + 0.01);
+  }
+
+  private refreshButtons(): void {
+    const { playing } = this.app;
+    $('play').innerHTML = playing ? ICON.pause : ICON.play;
+    $('play').setAttribute('aria-label', playing ? '一時停止' : '再生');
+    $('sound').innerHTML = this.sound.enabled ? ICON.on : ICON.off;
+    $('sound').setAttribute('aria-pressed', String(this.sound.enabled));
+    $('sound').setAttribute('aria-label', this.sound.enabled ? '音を消す' : '音を出す');
+  }
+
+  update(p: TourPoint, day: number, shot: Shot | null, scene: TourScene | null): void {
+    if (!this.started) return;
+    const { app } = this;
+    const ended = app.time >= DURATION;
+    if ($('outro').hidden === ended) {
+      $('outro').hidden = !ended;
+      this.refreshButtons();
+    }
+    const quiet = this.hideAll || ended || (app.playing && performance.now() - this.lastInput > 4200);
+    document.body.classList.toggle('quiet', quiet);
+    $('recenter').hidden = !app.view.moved;
+
+    const cap = captionAt(p)?.text ?? '';
+    if (cap !== this.caption) {
+      this.caption = cap;
+      const el = $('caption');
+      el.classList.toggle('on', cap !== '');
+      if (cap) el.textContent = cap;
+    }
+    const note = shot?.note ?? '';
+    $('note').hidden = !note || quiet;
+    if ($('note').textContent !== note) $('note').textContent = note;
+    if (quiet) return;
+
+    const seek = $<HTMLInputElement>('seek');
+    if (document.activeElement !== seek || app.playing) seek.value = String(app.time);
+    this.segments.forEach((el, i) => {
+      const c = CHAPTERS[i]!;
+      const f = Math.min(1, Math.max(0, (app.time - c.start) / c.duration));
+      el.style.setProperty('--p', `${(f * 100).toFixed(1)}%`);
+    });
+
+    const tel = telemetry(day);
+    const d = tel.date;
+    const n = Math.max(0, Math.floor(day + 1e-6));
+    const r = scene?.readout ?? {};
+    const rows: [string, string][] = [];
+    if (r.altitudeKm !== undefined) rows.push([`${r.altitudeOf}からの高度`, formatKm(r.altitudeKm)]);
+    if (r.speedKmS !== undefined) rows.push(['速さ', `秒速 ${r.speedKmS.toFixed(1)} km`]);
+    const nearEarth = tel.earthKm < 1e5;
+    const nearMars = tel.marsKm < 1e5;
+    if (!nearEarth) rows.push(['地球まで', formatKm(tel.earthKm)]);
+    if (!nearMars) rows.push(['火星まで', formatKm(tel.marsKm)]);
+    rows.push(['地球との通信', nearEarth ? '遅れなし' : `片道 ${formatDelay(tel.lightSeconds)}`]);
+    const key = `${n}|${p.chapter.id}|${rows.join()}|${Math.floor(app.time)}`;
+    if (key === this.hudKey) return;
+    this.hudKey = key;
+    $('date').textContent = `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日`;
+    $('daycount').innerHTML = `${n}<small>日目</small>`;
+    $('readout').replaceChildren(...rows.flatMap(([k, v]) => {
+      const dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = k;
+      dd.textContent = v;
+      return [dt, dd];
+    }));
+    $('now').innerHTML = `${p.chapter.title}<span>${formatClock(app.time)} / ${formatClock(DURATION)}</span>`;
+    seek.setAttribute('aria-valuetext', `${p.chapter.title} ${formatClock(app.time)}`);
+  }
+
+  fail(message: string): void {
+    $('fallback').hidden = false;
+    if (message) $('reason').textContent = message;
+  }
+}
+
+export function showFallback(message: string): void {
+  $('fallback').hidden = false;
+  $('reason').textContent = message;
+  $('retry').addEventListener('click', () => location.reload());
+}

@@ -1,0 +1,134 @@
+import * as THREE from 'three/webgpu';
+import { rng } from '../core/math';
+import { Kit, arcGeo, boxGeo, latheGeo } from './kit';
+import { RING_RADIUS } from './ship';
+
+/** 回転居住区の内側。中心軸が z、床は外側（半径の大きい側）で、角度0（+x）が原点の正面 */
+export const FLOOR = RING_RADIUS + 1.9;
+export const CEILING = RING_RADIUS - 0.75;
+const W = 3.0;
+
+export function createHabitat(): { group: THREE.Group; screens: THREE.MeshStandardNodeMaterial } {
+  const k = new Kit();
+  const r = rng(2036);
+  const span = 0.62;
+  const slab = (mat: 'hull' | 'hullDark' | 'fabric' | 'radiator' | 'metal' | 'dark' | 'lamp', r0: number, r1: number, z0: number, z1: number, a0 = -span, a1 = span, seg = 40) =>
+    k.add(mat, arcGeo([[r1 - RING_RADIUS, z1], [r0 - RING_RADIUS, z1], [r0 - RING_RADIUS, z0], [r1 - RING_RADIUS, z0]], RING_RADIUS, a0, a1, seg));
+
+  slab('fabric', FLOOR, FLOOR + 0.2, -W, W);
+  slab('hullDark', FLOOR - 0.012, FLOOR, -0.55, 0.55);
+  slab('hull', CEILING - 0.2, CEILING, -W, W);
+  // 天井の明かり
+  for (const z of [-1.15, 1.15]) {
+    slab('dark', CEILING, CEILING + 0.05, z - 0.2, z + 0.2);
+    for (let i = 0; i < 24; i++) {
+      const a = -span + (i + 0.5) * ((2 * span) / 24);
+      slab('lamp', CEILING + 0.045, CEILING + 0.07, z - 0.1, z + 0.1, a - 0.019, a + 0.019, 2);
+    }
+  }
+  for (let i = 0; i < 5; i++) slab('metal', CEILING + 0.03, CEILING + 0.13, -0.42 + i * 0.21, -0.33 + i * 0.21);
+
+  // 壁。窓の高さだけ開けておく
+  const sill = FLOOR - 0.95, head = FLOOR - 1.95;
+  for (const s of [-1, 1]) {
+    const z0 = s > 0 ? W : -W - 0.25, z1 = z0 + 0.25;
+    slab('hull', sill, FLOOR, z0, z1);
+    slab('hull', CEILING, head, z0, z1);
+    slab('metal', sill - 0.05, sill, s > 0 ? W - 0.12 : -W - 0.25, s > 0 ? W + 0.25 : -W + 0.12);
+  }
+  const bays = 14;
+  const pitch = (2 * span) / bays;
+  const at = (a: number, radius: number, z: number, fn: () => void) => k.at({ rot: [0, 0, a] }, () => k.at({ at: [radius, 0, z] }, fn));
+  for (let i = 0; i <= bays; i++) {
+    const a = -span + i * pitch;
+    for (const s of [-1, 1]) at(a, (sill + head) / 2, s * (W + 0.1), () => k.box('hull', 1.02, 0.5, 0.36));
+    // 天井の梁
+    at(a, CEILING + 0.06, 0, () => k.box('hullDark', 0.14, 0.12, 2 * W));
+    for (const s of [-1, 1]) at(a, (FLOOR + CEILING) / 2, s * (W - 0.05), () => k.box('metal', FLOOR - CEILING, 0.07, 0.12));
+  }
+  for (let i = 0; i < bays; i++) {
+    const a = -span + (i + 0.5) * pitch;
+    // 左の壁: 水耕栽培の棚。右の壁: 机と座席、寝室の扉
+    if (i % 4 !== 3) {
+      at(a, FLOOR, -W + 0.45, () => {
+        for (const h of [0.35, 0.86]) {
+          k.box('hull', 0.1, 1.9, 0.62, { at: [-h, 0, 0] });
+          k.box('lamp', 0.02, 1.7, 0.05, { at: [-h - 0.44, 0, -0.12] });
+          for (let n = 0; n < 17; n++) leaf(k, r, [-h - 0.05, -0.85 + n * 0.106, (r() - 0.5) * 0.4]);
+        }
+        for (const y of [-0.95, 0.95]) k.box('metal', 1.32, 0.05, 0.6, { at: [-0.66, y, 0] });
+      });
+    }
+    if (i % 3 === 0) {
+      at(a, FLOOR, W - 0.55, () => {
+        k.box('hull', 0.05, 1.7, 0.75, { at: [-0.74, 0, 0.1] });
+        for (const y of [-0.75, 0.75]) k.box('metal', 0.72, 0.06, 0.6, { at: [-0.36, y, 0.1] });
+        k.box('dark', 0.42, 0.72, 0.04, { at: [-1.06, 0.2, 0.3], rot: [0, 0.12, 0] });
+        k.add('fabric', latheGeo([[0.01, 0.4], [0.2, 0.41], [0.23, 0.46], [0.2, 0.52], [0.01, 0.53]], 24), { rot: [0, -Math.PI / 2, 0], at: [0, 0.15, -0.75] });
+        k.rod('metal', [0, 0.15, -0.75], [-0.42, 0.15, -0.75], 0.035, 10);
+        k.box('accent', 0.11, 0.09, 0.09, { at: [-0.82, -0.5, 0.05] });
+      });
+    } else if (i % 3 === 1) {
+      at(a, FLOOR, W - 0.32, () => {
+        k.box('fabric', 0.42, 1.9, 0.6, { at: [-0.21, 0, 0] });
+        k.box('accent', 0.1, 1.85, 0.56, { at: [-0.47, 0, -0.01] });
+      });
+    }
+  }
+  const screens = new THREE.MeshStandardNodeMaterial({ color: 0x050709, emissive: 0x9fd6ff, emissiveIntensity: 0.9, roughness: 0.3 });
+  const group = k.build(false);
+  for (let i = 0; i < bays; i += 3) {
+    const a = -span + (i + 0.5) * pitch;
+    const g = new THREE.Group();
+    g.rotation.z = a;
+    const m = new THREE.Mesh(boxGeo(0.34, 0.62, 0.01), screens);
+    m.position.set(FLOOR - 1.06, 0.2, W - 0.275);
+    m.rotation.y = 0.12;
+    g.add(m);
+    group.add(g);
+  }
+  const leaves = new THREE.Mesh(leafGeometry(), new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.65, side: THREE.DoubleSide }));
+  group.add(leaves);
+  return { group, screens };
+}
+
+/** 葉はまとめて1つの形にするので、いったんためておく */
+let pending: { m: THREE.Matrix4; c: THREE.Color }[] = [];
+function leaf(k: Kit, r: () => number, at: [number, number, number]): void {
+  const base = k.current;
+  const n = 5 + Math.floor(r() * 4);
+  const hue = 0.24 + r() * 0.09;
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(...at),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler((i / n) * Math.PI * 2 + r(), 0, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0.5 + r() * 0.7))),
+      new THREE.Vector3(1, 1, 1).multiplyScalar(0.13 + r() * 0.13),
+    );
+    pending.push({ m: new THREE.Matrix4().multiplyMatrices(base, m), c: new THREE.Color().setHSL(hue, 0.55 + r() * 0.2, 0.17 + r() * 0.16) });
+  }
+}
+
+function leafGeometry(): THREE.BufferGeometry {
+  // 根元から -x（内側＝上）へ伸びて反る、ひし形の葉
+  const shape = [[0, 0, 0], [-0.45, 0.08, 0.2], [-0.45, 0.08, -0.2], [-0.45, 0.02, 0], [-1, 0.34, 0]] as const;
+  const tri = [0, 1, 3, 0, 3, 2, 1, 4, 3, 3, 4, 2];
+  const pos = new Float32Array(pending.length * 15), col = new Float32Array(pending.length * 15);
+  const idx: number[] = [];
+  const v = new THREE.Vector3();
+  pending.forEach(({ m, c }, i) => {
+    shape.forEach((s, j) => {
+      v.set(s[0], s[1], s[2]).applyMatrix4(m);
+      pos.set([v.x, v.y, v.z], (i * 5 + j) * 3);
+      const b = j === 0 ? 0.55 : j === 4 ? 1.25 : 1;
+      col.set([c.r * b, c.g * b, c.b * b], (i * 5 + j) * 3);
+    });
+    idx.push(...tri.map((t) => t + i * 5));
+  });
+  pending = [];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}

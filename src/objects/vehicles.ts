@@ -1,0 +1,171 @@
+import * as THREE from 'three/webgpu';
+import { rng } from '../core/math';
+import { Kit, latheGeo } from './kit';
+import { label } from './surfaces';
+
+export interface Lander {
+  group: THREE.Group;
+  /** 0で格納、1で展開 */
+  setLegs(k: number): void;
+}
+
+/** 着陸脚を開いたとき、原点から足の裏までの高さ */
+export const LANDER_FOOT = -4.6;
+export const LANDER_TOP = 13.2;
+/** 噴射口の位置（機体の下面） */
+export const LANDER_NOZZLES: readonly (readonly [number, number])[] = [[2.1, 0], [-2.1, 0], [0, 2.1], [0, -2.1]];
+export const LANDER_NOZZLE_Z = -2.3;
+
+/** 着陸船「いさご」。+z が上、-z が耐熱面と噴射口。直径約11 m */
+export function createLander(): Lander {
+  const k = new Kit();
+  const r = rng(9);
+  k.add('heat', latheGeo([[0.01, -1.75], [2, -1.6], [3.8, -1.1], [5.1, -0.25], [5.5, 0.45], [5.42, 0.75]], 64));
+  k.add('hull', latheGeo([[5.42, 0.75], [5.25, 1.2], [4.35, 6.2], [3.55, 9.6], [2.7, 11.3], [1.9, 12]], 64));
+  k.add('hullDark', latheGeo([[5.34, 1.0], [5.42, 1.05], [5.3, 1.6], [5.22, 1.6]], 64));
+  k.add('accent', latheGeo([[4.29, 6.75], [4.33, 6.76], [4.16, 7.5], [4.12, 7.5]], 64));
+  k.add('metal', latheGeo([[1.9, 12], [1.95, 12.7], [1.6, 12.8], [1.55, LANDER_TOP]], 32));
+  // 窓
+  for (const a of [-0.36, -0.12, 0.12, 0.36, Math.PI - 0.12, Math.PI + 0.12]) k.at({ rot: [0, 0, a] }, () => {
+    k.box('dark', 0.16, 0.95, 1.15, { at: [3.83, 0, 8.55], rot: [0, -0.23, 0] });
+    k.box('window', 0.2, 0.74, 0.92, { at: [3.83, 0, 8.55], rot: [0, -0.23, 0] });
+  });
+  // 乗降口とはしご
+  k.at({ rot: [0, 0, 0] }, () => {
+    k.box('hullDark', 0.16, 1.7, 2.3, { at: [4.72, 0, 4.3], rot: [0, -0.18, 0] });
+    k.box('lamp', 0.12, 1.1, 0.1, { at: [4.6, 0, 5.75], rot: [0, -0.18, 0] });
+  });
+  // 外付けの箱、配管
+  for (let i = 0; i < 26; i++) {
+    const a = r() * Math.PI * 2;
+    if (Math.abs(Math.sin(a)) < 0.35 && Math.cos(a) > 0) continue;
+    const z = 1.9 + r() * 4.2;
+    const R = 5.25 - ((z - 1.2) / 5) * 0.9;
+    k.at({ rot: [0, 0, a] }, () => k.box(r() < 0.55 ? 'hull' : 'metal', 0.18 + r() * 0.3, 0.4 + r(), 0.5 + r() * 1.3, { at: [R, 0, z], rot: [0, -0.18, 0] }));
+  }
+  // 姿勢制御
+  for (let i = 0; i < 4; i++) k.at({ rot: [0, 0, (i * Math.PI) / 2 + Math.PI / 4] }, () => {
+    k.box('hullDark', 0.7, 0.9, 1.1, { at: [3.6, 0, 9.4], rot: [0, -0.3, 0] });
+    for (const d of [-1, 1]) k.add('nozzle', new THREE.ConeGeometry(0.2, 0.5, 12, 1, true), { at: [3.85, 0, 9.4 + d * 0.75], rot: [(-d * Math.PI) / 2, 0, 0] });
+  });
+  // 主噴射口
+  for (const [x, y] of LANDER_NOZZLES) {
+    const bell: [number, number][] = [];
+    for (let j = 0; j <= 10; j++) bell.push([0.32 + 0.6 * Math.pow(j / 10, 0.6), -1.1 - (j / 10) * 1.3]);
+    k.add('nozzle', latheGeo(bell, 28), { at: [x, y, 0] });
+  }
+  const group = k.build();
+
+  const mat = new THREE.MeshStandardNodeMaterial({ map: label('いさご'), transparent: true, roughness: 0.8, depthWrite: false });
+  for (const s of [1, -1]) {
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), mat);
+    const a = s > 0 ? 0.72 : Math.PI - 0.72;
+    d.position.set(Math.cos(a) * 4.62, Math.sin(a) * 4.62, 5.3);
+    d.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(-Math.sin(a), Math.cos(a), 0),
+      new THREE.Vector3(-Math.cos(a) * 0.18, -Math.sin(a) * 0.18, 0.98).normalize(),
+      new THREE.Vector3(Math.cos(a) * 0.98, Math.sin(a) * 0.98, 0.18).normalize(),
+    ));
+    group.add(d);
+  }
+
+  const legs: THREE.Object3D[] = [];
+  for (let i = 0; i < 4; i++) {
+    const L = new Kit();
+    L.rod('metal', [0, 0, 0], [2.9, 0, -4.6], 0.2, 10);
+    L.rod('metal', [0, 0.9, 0.2], [1.9, 0.12, -3], 0.09, 8);
+    L.rod('metal', [0, -0.9, 0.2], [1.9, -0.12, -3], 0.09, 8);
+    L.add('hullDark', latheGeo([[0.05, -4.75], [0.95, -4.68], [1.0, -4.55], [0.2, -4.35]], 24), { at: [2.9, 0, 0] });
+    L.box('hull', 0.5, 1.5, 1.2, { at: [0.05, 0, 0.1] });
+    const hinge = new THREE.Group();
+    const spin = new THREE.Group();
+    const a = (i * Math.PI) / 2 + Math.PI / 4;
+    spin.rotation.z = a;
+    hinge.position.set(5.0, 0, 0.15);
+    hinge.add(L.build());
+    spin.add(hinge);
+    group.add(spin);
+    legs.push(hinge);
+  }
+  const setLegs = (v: number) => legs.forEach((l) => {
+    l.rotation.y = (1 - v) * -2.35;
+    l.visible = v > 0.02;
+  });
+  setLegs(0);
+  return { group, setLegs };
+}
+
+/** 帰還カプセル。+z が耐熱面、-z が頭頂 */
+export function createCapsule(): THREE.Group {
+  const k = new Kit();
+  k.add('heat', latheGeo([[2.5, -0.1], [2.55, 0.1], [2.3, 0.42], [1.6, 0.66], [0.8, 0.78], [0.01, 0.82]], 56));
+  k.add('hull', latheGeo([[0.75, -3.1], [0.95, -2.95], [1.25, -2.3], [2.42, -0.35], [2.5, -0.1]], 56));
+  k.add('metal', latheGeo([[0.01, -3.3], [0.7, -3.3], [0.75, -3.1]], 32));
+  k.add('accent', latheGeo([[1.42, -2.02], [1.45, -2.02], [1.56, -1.82], [1.54, -1.82]], 56));
+  for (let i = 0; i < 5; i++) k.at({ rot: [0, 0, i * 1.2566 + 0.4] }, () => {
+    k.box('dark', 0.12, 0.62, 0.55, { at: [1.86, 0, -1.4], rot: [0, 0.54, 0] });
+    k.box('window', 0.15, 0.44, 0.38, { at: [1.86, 0, -1.4], rot: [0, 0.54, 0] });
+    k.box('hullDark', 0.14, 0.3, 0.3, { at: [2.32, 0.7, -0.55], rot: [0, 0.54, 0] });
+  });
+  return k.build();
+}
+
+/** 3つ一組のパラシュート。原点がカプセルの頭頂、+y が上。k は開き具合 */
+export function createParachutes(): { group: THREE.Group; open: (k: number, t: number) => void } {
+  const group = new THREE.Group();
+  const gores = 24;
+  const geo = new THREE.SphereGeometry(1, gores * 3, 14, 0, Math.PI * 2, 0, 1.25);
+  const p = geo.getAttribute('position') as THREE.BufferAttribute;
+  const col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const a = Math.atan2(z, x);
+    const rr = Math.hypot(x, z);
+    // 布の継ぎ目ごとのふくらみ
+    const puff = 1 + 0.045 * Math.abs(Math.sin((a * gores) / 2)) * rr;
+    p.setXYZ(i, x * puff, y * 0.72, z * puff);
+    const g = Math.floor(((a + Math.PI) / (Math.PI * 2)) * gores + 1e-4) % gores;
+    const c = g % 4 === 0 ? [0.78, 0.2, 0.07] : [0.9, 0.88, 0.83];
+    col.set(c, i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 });
+  const lineMat = new THREE.LineBasicNodeMaterial({ color: 0xcfc9bf });
+  const units: THREE.Group[] = [];
+  for (let i = 0; i < 3; i++) {
+    const u = new THREE.Group();
+    const canopy = new THREE.Mesh(geo, mat);
+    canopy.position.y = 36;
+    canopy.name = 'canopy';
+    canopy.castShadow = true;
+    const pts: number[] = [];
+    for (let j = 0; j < gores; j++) {
+      const a = (j / gores) * Math.PI * 2;
+      pts.push(0, 0, 0, Math.cos(a), 1, Math.sin(a));
+    }
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const lines = new THREE.LineSegments(lg, lineMat);
+    lines.name = 'lines';
+    lines.frustumCulled = false;
+    u.add(canopy, lines);
+    u.rotation.order = 'YXZ';
+    u.rotation.y = (i / 3) * Math.PI * 2;
+    units.push(u);
+    group.add(u);
+  }
+  const open = (k: number, t: number) => {
+    const R = 1.2 + 10.8 * k;
+    units.forEach((u, i) => {
+      const breathe = 1 + 0.03 * Math.sin(t * 2.1 + i * 2);
+      const c = u.getObjectByName('canopy')!;
+      c.scale.set(R * breathe, 4 + 8 * k, R * breathe);
+      u.getObjectByName('lines')!.scale.set(R * 0.95 * breathe, 36 + (4 + 8 * k) * 0.72 * 0.32, R * 0.95 * breathe);
+      u.rotation.x = 0.06 + 0.25 * k + 0.02 * Math.sin(t * 0.9 + i * 1.7);
+    });
+    group.visible = k > 0.001;
+  };
+  open(1, 0);
+  return { group, open };
+}

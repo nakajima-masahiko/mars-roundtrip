@@ -1,0 +1,115 @@
+import * as THREE from 'three/webgpu';
+import { MOON } from '../orbit/constants';
+import { curve, ease, lerp, ramp, smooth, track } from '../core/math';
+import { Plume } from '../objects/effects';
+import { environment } from '../objects/env';
+import { createEarth, createMoon, type Planet } from '../objects/planet';
+import { createFullShip, shipPlumes, type FullShip } from '../objects/fleet';
+import { SpaceScene } from './space';
+import type { Shot } from './types';
+
+const R = 6_371_000;
+
+/** 場面2: 地球出発。点火と、遠ざかる地球と月 */
+export class DepartureScene extends SpaceScene {
+  private earth!: Planet;
+  private moon!: THREE.Mesh;
+  private ship!: FullShip;
+  private plumes!: { group: THREE.Group; list: Plume[] };
+  private readonly glow = new THREE.PointLight(0xbfd0ff, 0, 160, 1.6);
+
+  async load(): Promise<void> {
+    const { assets, quality, renderer } = this.ctx;
+    const [day, mask, moon] = await Promise.all([assets.texture('earth_day'), assets.texture('earth_mask'), assets.texture('moon'), this.loadSky()]);
+    this.earth = createEarth(day, mask, quality.atmosphereSteps);
+    this.earth.mesh.scale.setScalar(R);
+    this.planets = [this.earth];
+    this.moon = createMoon(moon);
+    this.moon.scale.setScalar(MOON.radius * 1000);
+    this.ship = createFullShip();
+    this.plumes = shipPlumes();
+    this.ship.group.add(this.plumes.group);
+    this.glow.position.set(0, 0, -72);
+    this.ship.group.add(this.glow);
+    this.scene.add(this.earth.mesh, this.moon, this.ship.group);
+    this.scene.environment = environment(renderer, {
+      sun: new THREE.Vector3(0.6, 0.7, -0.3), planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.33, planetColor: [0.3, 0.42, 0.62], sunPower: 0,
+    });
+    this.shadows(66);
+  }
+
+  private readonly camA = track([[0, 34, 11, -118], [11, 21, 5, -98]]);
+  private readonly camC = track([[22, -74, 26, 128], [40, -128, 34, 176]]);
+  private readonly distance = curve([[22, Math.log(1.7e7)], [29, Math.log(1.2e8)], [34, Math.log(4e8)], [40, Math.log(9.5e8)]]);
+
+  update(t: number): Shot {
+    const s = this.shot;
+    const burn = smooth(t, 1.6, 2.6) * (1 - smooth(t, 20.5, 21.8));
+    const flicker = 1 + 0.05 * Math.sin(t * 47) + 0.04 * Math.sin(t * 31.3);
+    for (const p of this.plumes.list) {
+      p.power.value = burn * flicker * (t < 11 ? 0.2 : 0.55);
+      p.time.value = t;
+    }
+    this.plumes.group.visible = burn > 0.001;
+    this.glow.intensity = burn * 2600 * flicker;
+    this.ship.setTime(60 + t);
+    this.sky.brightness.value = t < 22 ? 0.25 : 0.8;
+    s.near = 1;
+    s.bloom = 0.42;
+    s.shake = 0;
+    s.fade = smooth(1 - t, 0.4, 1) + 0.999 * (smooth(t, 21.3, 22) * (1 - smooth(t, 22, 23)));
+    this.earth.time.value = t;
+
+    if (t < 22) {
+      this.moon.visible = false;
+      const alt = 400_000 + 90_000 * ramp(t, 2, 22) ** 2;
+      this.earth.mesh.position.set(0, -R - alt, 0);
+      this.earth.mesh.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.45 - t * 0.012)
+        .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.5, 2.9, 0.35)));
+      this.scene.environmentIntensity = 0.75;
+      s.far = 4e7;
+      s.exposure = 0.95;
+      if (t < 11) {
+        this.ship.group.position.set(0, 0, 0);
+        this.setSun(new THREE.Vector3(0.62, 0.62, 0.34));
+        s.cut = 0;
+        this.camA(t, s.position);
+        s.target.set(0, 0, -52);
+        s.fov = 44;
+        s.shake = 0.07 * burn;
+      } else {
+        // カメラの前を船が追い越していく
+        const u = t - 11;
+        const z = -210 + 9 * u + 3.1 * u * u;
+        this.ship.group.position.set(0, 0, z);
+        this.setSun(new THREE.Vector3(0.62, 0.62, 0.34), this.ship.group.position);
+        s.cut = 1;
+        s.position.set(96, 34, 62);
+        s.target.set(0, 0, z * 0.94 + 6);
+        s.fov = lerp(44, 34, ease(ramp(t, 15, 22)));
+        s.shake = 0.12 * burn * smooth(t, 13, 17);
+      }
+      return s;
+    }
+
+    // 遠ざかる地球。船の後ろに見える
+    const d = Math.exp(this.distance(t));
+    this.ship.group.position.set(0, 0, 0);
+    const dir = new THREE.Vector3(0.36, -0.13, -1).normalize();
+    this.earth.mesh.position.copy(dir).multiplyScalar(d);
+    this.earth.mesh.rotation.set(0.35, 1.9 + (t - 22) * 0.12, 0.2);
+    this.moon.visible = true;
+    // 船は月の軌道のすぐ外を通り、月が画面の左から入ってくる
+    this.moon.position.copy(this.earth.mesh.position).addScaledVector(dir, -3.55e8).add(new THREE.Vector3(-2.1e7, 4e6, -1.35e7));
+    this.moon.rotation.y = 2.2;
+    this.setSun(new THREE.Vector3(-0.95, 0.32, 0.12));
+    this.scene.environmentIntensity = 0.12;
+    s.cut = 2;
+    s.far = 3e9;
+    s.exposure = 1.05;
+    this.camC(t, s.position);
+    s.target.set(22, -6, -40);
+    s.fov = 36;
+    return s;
+  }
+}
