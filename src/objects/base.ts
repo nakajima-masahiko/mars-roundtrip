@@ -3,6 +3,7 @@ import { Fn, float, attribute, mix, normalView, normalWorld, positionLocal, posi
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { breathe, rng } from '../core/math';
+import { label } from './surfaces';
 import { Kit, boxGeo, latheGeo, tubeGeo } from './kit';
 import type { HeightField } from './terrain';
 import { PAD, SOIL } from './terrain';
@@ -698,6 +699,24 @@ export function createAstronaut(accent = true): Astronaut {
   visor.position.set(0, 1.7, 0.03);
   visor.scale.set(1.02, 1, 1);
   group.add(visor);
+  // 面のふち、日よけの軸、胸と背中の名札
+  const trim = new Kit();
+  const edge: THREE.Vector3[] = [], on = (u: number, v: number) => {
+    const phi = Math.PI * (0.1 + 0.8 * u), th = Math.PI * (0.24 + 0.44 * v);
+    return new THREE.Vector3(-Math.cos(phi) * Math.sin(th) * 1.02, Math.cos(th), Math.sin(phi) * Math.sin(th)).multiplyScalar(0.171).add(new THREE.Vector3(0, 1.7, 0.03));
+  };
+  for (let i = 0; i < 14; i++) edge.push(on(i / 14, 0));
+  for (let i = 0; i < 6; i++) edge.push(on(1, i / 6));
+  for (let i = 0; i < 14; i++) edge.push(on(1 - i / 14, 1));
+  for (let i = 0; i < 6; i++) edge.push(on(0, 1 - i / 6));
+  trim.add('white', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge, true), 90, 0.0085, 8, true));
+  for (const s of [-1, 1]) trim.add('metal', new THREE.CylinderGeometry(0.03, 0.034, 0.022, 20), { at: [s * 0.186, 1.7, 0.0], rot: [0, 0, Math.PI / 2] });
+  group.add(trim.build());
+  const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.068), new THREE.MeshStandardNodeMaterial({ map: label('かなた  火星往還', { w: 640, h: 128, color: '#26303a', font: '700 66px "Hiragino Sans","Noto Sans JP","Noto Sans CJK JP",sans-serif' }), transparent: true, roughness: 0.9 }));
+  tag.position.set(0, 1.335, -0.3715);
+  tag.rotation.y = Math.PI;
+  tag.name = 'gold';
+  group.add(tag);
   const limb = (x: number, y: number, parts: (k: Kit) => void, lower: (k: Kit) => void, len: number) => {
     const j = new THREE.Group();
     j.position.set(x, y, 0);
@@ -713,9 +732,23 @@ export function createAstronaut(accent = true): Astronaut {
     group.add(j);
     return [j, b] as const;
   };
+  // 関節の蛇腹。y0 から y1 まで、太さ r の輪を重ねる
+  const bellows = (k: Kit, x: number, y0: number, y1: number, n: number, r0: number, r1: number) => {
+    const pts: [number, number][] = [[0.01, y0 - 0.004]];
+    for (let i = 0; i <= n * 6; i++) {
+      const u = i / (n * 6);
+      pts.push([r0 + (r1 - r0) * u + 0.0065 * Math.abs(Math.sin(u * n * Math.PI)) ** 0.6, y0 + (y1 - y0) * u]);
+    }
+    pts.push([0.01, y1 + 0.004]);
+    k.add('fabric', latheGeo(pts, 22), { at: [x, 0, 0], rot: [UP, 0, 0] });
+  };
   const sleeve = (k: Kit, pts: [number, number][], x = 0) => k.add('fabric', latheGeo(pts, 18), { at: [x, 0, 0], rot: [UP, 0, 0] });
   const legs = [-1, 1].map((s) => limb(s * 0.115, 0.92,
-    (k) => sleeve(k, [[0.01, -0.45], [0.088, -0.43], [0.105, -0.3], [0.122, -0.12], [0.12, 0.02], [0.08, 0.1], [0.01, 0.12]]),
+    (k) => {
+      sleeve(k, [[0.01, -0.45], [0.088, -0.43], [0.105, -0.3], [0.122, -0.12], [0.12, 0.02], [0.08, 0.1], [0.01, 0.12]]);
+      bellows(k, 0, -0.42, -0.3, 4, 0.091, 0.106);
+      bellows(k, 0, -0.11, -0.01, 3, 0.1225, 0.1215);
+    },
     (k) => {
       sleeve(k, [[0.01, -0.36], [0.082, -0.35], [0.098, -0.26], [0.108, -0.13], [0.1, -0.02], [0.088, 0.05], [0.01, 0.08]]);
       k.add('white', new THREE.SphereGeometry(0.088, 14, 10), { at: [0, 0, 0.03], scale: [0.9, 1.1, 0.8] });
@@ -724,11 +757,30 @@ export function createAstronaut(accent = true): Astronaut {
       k.add('white', new THREE.CylinderGeometry(0.086, 0.092, 0.08, 18), { at: [0, -0.33, 0] });
     }, 0.44));
   const arms = [-1, 1].map((s) => limb(s * 0.275, 1.42,
-    (k) => sleeve(k, [[0.01, -0.31], [0.068, -0.29], [0.08, -0.16], [0.09, -0.03], [0.07, 0.05], [0.01, 0.07]], s * 0.015),
+    (k) => {
+      sleeve(k, [[0.01, -0.31], [0.068, -0.29], [0.08, -0.16], [0.09, -0.03], [0.07, 0.05], [0.01, 0.07]], s * 0.015);
+      bellows(k, s * 0.015, -0.28, -0.18, 4, 0.0695, 0.0785);
+      bellows(k, s * 0.015, -0.08, -0.005, 3, 0.087, 0.09);
+      if (accent) k.add('accent', new THREE.CylinderGeometry(0.0855, 0.0835, 0.035, 20), { at: [s * 0.015, -0.13, 0] });
+    },
     (k) => {
       sleeve(k, [[0.01, -0.25], [0.06, -0.24], [0.076, -0.13], [0.074, -0.02], [0.06, 0.04], [0.01, 0.06]], s * 0.015);
       k.add('metal', new THREE.CylinderGeometry(0.064, 0.064, 0.03, 16), { at: [s * 0.015, -0.245, 0] });
-      k.add('hullDark', new RoundedBoxGeometry(0.085, 0.14, 0.1, 3, 0.035), { at: [s * 0.015, -0.32, 0.01] });
+      // 指のある手袋。軽く曲げ、手のひらは体の側を向く
+      k.add('rubber', new THREE.CylinderGeometry(0.056, 0.047, 0.05, 18), { at: [s * 0.015, -0.28, 0] });
+      k.add('rubber', new RoundedBoxGeometry(0.058, 0.095, 0.1, 3, 0.025), { at: [s * 0.012, -0.33, 0.002], rot: [0, 0, s * 0.1] });
+      [[0.036, 0.074], [0.0125, 0.082], [-0.011, 0.076], [-0.034, 0.062]].forEach(([z, len], i) => {
+        let x = s * 0.006, y = -0.368, a = 0.24 + i * 0.03;
+        for (const [j, l] of [len! * 0.56, len! * 0.46].entries()) {
+          const dx = -s * Math.sin(a) * l, dy = -Math.cos(a) * l;
+          k.add(j ? 'hullDark' : 'rubber', new THREE.CapsuleGeometry(j ? 0.0122 : 0.013, l, 4, 10), { at: [x + dx / 2, y + dy / 2, z!], rot: [0, 0, -s * a] });
+          x += dx;
+          y += dy;
+          a += 0.55;
+        }
+      });
+      k.add('rubber', new THREE.CapsuleGeometry(0.0145, 0.042, 4, 10), { at: [s * 0.002, -0.32, 0.06], rot: [-0.62, 0, -s * 0.2] });
+      k.add('hullDark', new THREE.CapsuleGeometry(0.013, 0.03, 4, 10), { at: [-s * 0.008, -0.356, 0.078], rot: [-0.2, 0, -s * 0.4] });
     }, 0.29));
   const pose = (p: number, m: number) => {
     legs.forEach(([a, b], i) => {
