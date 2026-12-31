@@ -146,8 +146,11 @@ export interface DustSpec {
   color: [number, number, number];
   /** 横へ引き伸ばす倍率。風で流れる砂の筋に使う */
   stretch?: number;
-  /** 時刻を別の粒子と共用するとき */
+  /** 時刻と濃さを別の粒子と共用するとき */
   clock?: N;
+  strength?: N;
+  /** 粒の陰影の強さ。1が標準 */
+  relief?: number;
   opacity: number;
   /** 粒子の位置（m）、大きさ、濃さを、番号ごとの乱数と時刻から決める */
   motion: (rand: N, time: N) => { position: N; size: N; alpha: N };
@@ -162,9 +165,11 @@ export interface DustSpec {
 export class Particles {
   readonly mesh: THREE.Mesh;
   readonly time: N;
-  readonly gain: N = uniform(1);
+  readonly gain: N;
 
   constructor(s: DustSpec) {
+    this.gain = s.strength ?? uniform(1);
+    const relief = s.relief ?? 1;
     this.time = s.clock ?? uniform(0);
     const r = rng(s.seed);
     const rand = new Float32Array(s.count * 4);
@@ -199,7 +204,7 @@ export class Particles {
       const n: N = mx_noise_float(vec3(corner.mul(1.7).add(seed.mul(40)), seed.x.mul(9))).mul(0.5).add(mx_noise_float(vec3(corner.mul(4).add(seed.mul(70)), 0)).mul(0.25));
       const shape: N = smoothstep(1, 0.05, d.add(n.mul(0.55)));
       const o: N = shape.mul(s.ground === undefined ? float(1) : smoothstep(0, 0.7, lift)).mul(alpha).mul(s.opacity).mul(this.gain).clamp(0, 1);
-      const shade: N = n.mul(0.35).add(1).add(corner.y.mul(0.18));
+      const shade: N = n.mul(0.35 * relief).add(1).add(corner.y.mul(0.18 * relief));
       const c: N = vec3(...s.color).mul(shade).mul(s.light ?? 1);
       return s.additive ? vec4(c.mul(o), 1) : vec4(c, o);
     })();

@@ -448,12 +448,15 @@ export function createPhobos(): THREE.Mesh {
   const pits = Array.from({ length: 60 }, (_, i) => {
     const y = r() * 2 - 1, a = r() * Math.PI * 2, k = Math.sqrt(1 - y * y);
     return i ? { at: new THREE.Vector3(Math.cos(a) * k, y, Math.sin(a) * k), size: 0.05 + 0.2 * r() ** 3 } : { at: new THREE.Vector3(0.25, 0.1, 1).normalize(), size: 0.4 };
-  });
+  }).map((p) => ({ ...p, edge: Math.cos(1.5 * p.size) }));
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i).normalize();
     let h = 1 + 0.05 * Math.sin(v.x * 3.1 + 1) * Math.cos(v.y * 2.7) + 0.035 * Math.sin(v.z * 5.3 + v.x * 4.1);
     for (const p of pits) {
-      const d = v.angleTo(p.at) / p.size;
+      // 遠いくぼみは、角度を求めずに飛ばす
+      const dot = v.dot(p.at);
+      if (dot < p.edge) continue;
+      const d = Math.acos(Math.min(1, dot)) / p.size;
       if (d < 1.5) h += p.size * (d < 1 ? -0.24 * (1 - d * d) + 0.03 : 0.03 * (1.5 - d) * 2);
     }
     c.copy(v).multiplyScalar(h * 1000);

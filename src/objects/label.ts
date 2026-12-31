@@ -18,15 +18,21 @@ export class Tag {
     this.sprite.center.set(x, y);
   }
 
+  /** 点の下に置いた文字を、さらに下げる。0で元の位置 */
+  drop(u: number): void {
+    this.sprite.center.set(0.5 - 0.08 * u, 1.4 + 0.95 * u);
+  }
+
   set opacity(v: number) {
     this.sprite.material.opacity = v;
     this.sprite.visible = v > 0.01;
   }
 
-  update(camera: THREE.PerspectiveCamera): void {
+  /** size は文字の大きさの倍率 */
+  update(camera: THREE.PerspectiveCamera, size = 1): void {
     const d = this.sprite.position.distanceTo(camera.position);
     // 縦長の画面でも読める大きさを保つ
-    const k = this.height * Math.max(1, 0.42 / Math.min(1, camera.aspect));
+    const k = this.height * Math.max(1, 0.42 / Math.min(1, camera.aspect)) * size;
     const h = 2 * d * Math.tan((camera.fov * Math.PI) / 360) * k;
     this.sprite.scale.set(h * this.aspect, h, 1);
   }
