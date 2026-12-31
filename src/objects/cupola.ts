@@ -51,7 +51,7 @@ export class Cupola {
   private constructor() {
     const k = new Kit();
     // 窓のある壁と、手前へ伸びる筒形の部屋
-k.add('fabric', inward(latheGeo([[ROOM, -5.2], [ROOM, -0.3], [ROOM - 0.25, -0.05], [OUTER + 0.1, -0.05]], 72)));
+    k.add('fabric', inward(latheGeo([[ROOM, -5.2], [ROOM, -0.3], [ROOM - 0.25, -0.05], [OUTER + 0.1, -0.05]], 72)));
     k.add('hullDark', inward(latheGeo([[OUTER + 0.1, -0.05], [OUTER, 0], [OUTER, 0.34]], 72)));
     k.add('dark', new THREE.TorusGeometry(OUTER, 0.055, 12, 96), { at: [0, 0, -0.02] });
     k.add('hullDark', new THREE.TorusGeometry(OUTER - 0.02, 0.05, 10, 96), { at: [0, 0, 0.32] });

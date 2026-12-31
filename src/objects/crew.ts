@@ -31,6 +31,8 @@ export interface Crew {
   watch(t: number): void;
   /** 腰かけて弦楽器を弾く */
   play(t: number): void;
+  /** 重さのない所で浮く。reach が 1 で、両手を前へ差し出す */
+  float(t: number, reach: number): void;
   /** 走る */
   run(phase: number): void;
   /** 右手。持ち物をここへ付ける */
@@ -195,6 +197,14 @@ export function createCrew(look: CrewLook): Crew {
       set(1, -1.62, 1.5, -0.75, -1.2 + 0.05 * Math.sin(t * 1.9), 0.3);
       arms[0]![1].rotation.z = 0.7;
       neck.rotation.set(0.2 + 0.04 * Math.sin(t * 1.6), 0.2, 0.06 * Math.sin(t * 0.8));
+    },
+    float(t, k) {
+      hips.position.set(0, 0, 0);
+      hips.rotation.set(0.12, 0, 0);
+      const s = 0.06 * Math.sin(t * 0.7);
+      set(0, -0.62 + s, 0.95, -0.55 - 0.75 * k + s, -0.75 + 0.1 * k, 0.42 - 0.3 * k);
+      set(1, -0.34 - s, 0.7, -0.45 - 0.6 * k - s, -0.85 + 0.2 * k, 0.5 - 0.3 * k);
+      neck.rotation.set(0.02 + 0.03 * Math.sin(t * 0.9), 0.1 * Math.sin(t * 0.45), 0);
     },
     run(p) {
       for (const i of [0, 1]) {

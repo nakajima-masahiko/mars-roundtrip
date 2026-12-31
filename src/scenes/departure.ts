@@ -3,12 +3,15 @@ import { MOON } from '../orbit/constants';
 import { breathe, curve, ease, lerp, ramp, smooth, track } from '../core/math';
 import { Plume } from '../objects/effects';
 import { environment } from '../objects/env';
+import { Hub } from '../objects/hub';
 import { createEarth, groundTrack, createMoon, type Planet } from '../objects/planet';
 import { createFullShip, shipPlumes, type FullShip } from '../objects/fleet';
 import { STAR_TILT, SpaceScene, galaxyTilt } from './space';
 import type { Shot } from './types';
 
 const R = 6_371_000;
+/** 無重力の船内の場面が終わる時刻。始まりは、エンジンが止まる22秒 */
+const AFLOAT = 29;
 
 const GALAXY = galaxyTilt(new THREE.Vector3(0.75, -0.2, -1), new THREE.Vector3(-0.8, 1, 0));
 
@@ -19,6 +22,20 @@ export class DepartureScene extends SpaceScene {
   private ship!: FullShip;
   private plumes!: { group: THREE.Group; list: Plume[] };
   private readonly glow = new THREE.PointLight(0xbfd0ff, 0, 160, 1.6);
+
+  /** 船の芯の、重さのない通路。突き当たりの窓に地球が見える */
+  private readonly inside = new THREE.Scene();
+  private hub!: Hub;
+  private outside!: Planet;
+  private indoors = false;
+
+  override get views(): THREE.Scene[] {
+    return [this.scene, this.inside];
+  }
+
+  override get active(): THREE.Scene {
+    return this.indoors ? this.inside : this.scene;
+  }
 
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
@@ -43,14 +60,55 @@ export class DepartureScene extends SpaceScene {
     });
     await breathe();
     this.shadows(66);
+    await breathe();
+    this.outside = createEarth(day, mask, quality.atmosphereSteps, false);
+    this.outside.lightning.value = 0;
+    this.outside.mesh.scale.setScalar(R);
+    this.hub = await Hub.create();
+    this.inside.add(this.outside.mesh, this.hub.group);
+    await breathe();
+    this.inside.environment = environment(renderer, { sun: new THREE.Vector3(0, 1, 0), sunPower: 0, space: [0.5, 0.48, 0.45], planet: new THREE.Vector3(0, 0, 1), planetEdge: 0.7, planetColor: [0.4, 0.55, 0.85] });
+    this.inside.environmentIntensity = 0.24;
+  }
+
+  /** エンジンが止まり、船内のものが浮かぶ */
+  private afloat(t: number): Shot {
+    const s = this.shot, v = ramp(t, 22, AFLOAT);
+    this.indoors = true;
+    this.hub.setTime(t - 22);
+    const mesh = this.outside.mesh;
+    mesh.position.set(0.012, -0.012, 1).normalize().multiplyScalar(lerp(6.4e7, 8.4e7, v));
+    mesh.rotation.set(0.35, 1.3 + v * 0.06, 0.2);
+    this.outside.sunDirection.set(-0.75, 0.3, -0.6).normalize();
+    this.outside.time.value = t;
+    s.cut = 3;
+    s.control = 'look';
+    s.breadth = 0.4;
+    s.near = 0.05;
+    s.far = 2e8;
+    s.position.set(lerp(0.22, 0.02, v), lerp(-0.12, 0.06, v), lerp(-2.7, -2.15, v));
+    s.target.set(0.02, 0.02, 1.5);
+    s.up.set(Math.sin(lerp(0.16, 0.04, v)), 1, 0).normalize();
+    s.fov = 52;
+    s.exposure = 1;
+    s.bloom = 0.22;
+    return s;
+  }
+
+  override beforeRender(camera: THREE.PerspectiveCamera): void {
+    if (this.indoors) this.outside.update(camera);
+    else super.beforeRender(camera);
   }
 
   private readonly camA = track([[0, 34, 11, -118], [11, 21, 5, -98]]);
-  private readonly camC = track([[22, -74, 26, 128], [40, -128, 34, 176]]);
-  private readonly distance = curve([[22, Math.log(1.7e7)], [29, Math.log(1.2e8)], [34, Math.log(4e8)], [40, Math.log(9.5e8)]]);
+  private readonly camC = track([[AFLOAT, -74, 26, 128], [40, -128, 34, 176]]);
+  private readonly distance = curve([[AFLOAT, Math.log(4e7)], [34, Math.log(3.2e8)], [40, Math.log(9.5e8)]]);
 
   update(t: number): Shot {
     const s = this.shot;
+    this.indoors = false;
+    s.control = 'orbit';
+    s.up.set(0, 1, 0);
     const burn = smooth(t, 1.6, 2.6) * (1 - smooth(t, 20.5, 21.8));
     const flicker = 1 + 0.05 * Math.sin(t * 47) + 0.04 * Math.sin(t * 31.3);
     for (const p of this.plumes.list) {
@@ -65,7 +123,7 @@ export class DepartureScene extends SpaceScene {
     s.near = 1;
     s.bloom = 0.42;
     s.shake = 0;
-    s.fade = smooth(1 - t, 0.4, 1) + 0.999 * (smooth(t, 21.3, 22) * (1 - smooth(t, 22, 23)));
+    s.fade = smooth(1 - t, 0.4, 1) + 0.999 * Math.max(smooth(t, 21.3, 22) * (1 - smooth(t, 22, 23)), 1 - Math.min(1, Math.abs(t - AFLOAT) / 0.7));
     this.earth.time.value = t;
 
     if (t < 22) {
@@ -101,6 +159,8 @@ export class DepartureScene extends SpaceScene {
       }
       return s;
     }
+
+    if (t < AFLOAT) return this.afloat(t);
 
     // 遠ざかる地球。船の後ろに見える
     const d = Math.exp(this.distance(t));
