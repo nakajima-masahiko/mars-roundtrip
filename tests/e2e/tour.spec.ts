@@ -154,6 +154,14 @@ test('火星の基地を歩いて、旅に戻れる', async ({ page }) => {
   await page.locator('#ride button', { hasText: '降りる' }).click();
   expect(await page.evaluate(() => (window as any).__app.walk.seat)).toBeNull();
   expect((await at()).free).toBe(true);
+  // 無人ヘリコプターで上がる
+  await page.locator('#fly').click();
+  const height = await page.evaluate(() => (window as any).__app.walk.drone.up);
+  await page.keyboard.down(' ');
+  await expect.poll(() => page.evaluate(() => (window as any).__app.walk.drone.up), { timeout: 20_000 }).toBeGreaterThan(height + 1);
+  await page.keyboard.up(' ');
+  await page.locator('#ride button', { hasText: '終える' }).click();
+  expect((await at()).free).toBe(true);
   await page.locator('#leave').click();
   await expect(page.locator('#stroll')).toBeHidden();
   await expect(page.locator('#play')).toBeVisible();

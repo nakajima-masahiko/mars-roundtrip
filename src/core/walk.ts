@@ -1,4 +1,5 @@
 import { Drive } from './drive';
+import { Flight } from './flight';
 import { clamp } from './math';
 
 export type Hour = 'morning' | 'evening' | 'night';
@@ -7,6 +8,8 @@ export type Hour = 'morning' | 'evening' | 'night';
 export interface Ground {
   height(x: number, z: number): number;
   solid(x: number, z: number, r?: number): boolean;
+  /** 岩を除いた、建物や機械だけを見る */
+  tall?(x: number, z: number, r: number): boolean;
 }
 
 /** 火星の重力（m/s²） */
@@ -33,13 +36,16 @@ export class Walk {
   dim = 1;
   clock = 0;
   /** 操作。右と前が正、大きさは 1 まで */
-  readonly input = { x: 0, y: 0, turn: 0, run: false };
+  readonly input = { x: 0, y: 0, turn: 0, lift: 0, run: false };
   ground: Ground | null = null;
   /** 足が地面についたとき。強さは 1 が着地 */
   onStep: (force: number) => void = () => {};
   /** 基地に止まっている探査車 */
   readonly rover = new Drive();
-  /** 探査車のどこから見ているか。歩いているときは null */
+  readonly drone = new Flight();
+  /** 動かしている乗り物 */
+  craft: 'rover' | 'drone' = 'rover';
+  /** 乗り物のどこから見ているか。歩いているときは null */
   seat: 'cab' | 'chase' | null = null;
   /** 正面に見えている、空のもの */
   sight: 'earth' | 'sun' | null = null;
@@ -57,11 +63,14 @@ export class Walk {
     Object.assign(this, { x, z, yaw, indoors, room, pitch: 0, lift: 0, vx: 0, vz: 0, vy: 0, dim: 1, seat: null });
   }
 
-  board(seat: 'cab' | 'chase'): void {
+  board(seat: 'cab' | 'chase', craft = this.craft): void {
+    this.craft = craft;
     Object.assign(this, { seat, indoors: false, room: false, look: 0, pitch: 0, lift: 0, dim: 1 });
-    this.rover.trail = this.rover.yaw;
-    this.x = this.rover.x;
-    this.z = this.rover.z;
+    const it = this[craft];
+    it.trail = it.yaw;
+    this.x = it.x;
+    this.z = it.z;
+    this.yaw = it.yaw;
   }
 
   /** 車のそばの、立てる場所に降りる */
@@ -126,8 +135,9 @@ export class Walk {
   }
 
   private ride(dt: number): void {
-    const { rover: r, input: i, ground: g } = this;
-    r.step(dt, i.y, i.x - i.turn, (x, z, w) => !!g?.solid(x, z, w) || this.people.some(([a, b]) => Math.hypot(a - x, b - z) < w + 0.4));
+    const { input: i, ground: g } = this, r = this[this.craft];
+    if (r instanceof Flight) r.step(dt, i.y, i.x - i.turn, i.lift, (x, z, w) => !!g?.tall?.(x, z, w));
+    else r.step(dt, i.y, i.x - i.turn, (x, z, w) => !!g?.solid(x, z, w) || this.people.some(([a, b]) => Math.hypot(a - x, b - z) < w + 0.4));
     this.x = r.x;
     this.z = r.z;
     // 走っているあいだは、見回したあと、ひとりでに前を向く

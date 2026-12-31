@@ -63,6 +63,14 @@ export class Drone {
     this.group.visible = false;
   }
 
+  /** 操縦されているときの姿勢。yaw は 0 で -z を向く */
+  hover(x: number, y: number, z: number, yaw: number, pitch: number, roll: number, t: number): void {
+    this.group.position.set(x, y + 0.08 * Math.sin(t * 1.3), z);
+    this.group.rotation.set(pitch + 0.01 * Math.sin(t * 2.3), yaw + Math.PI, roll + 0.012 * Math.sin(t * 1.7), 'YXZ');
+    this.spin.value = (t * 9) % (Math.PI * 2);
+    this.group.visible = true;
+  }
+
   /** path の上を飛ばす。進む向きを向き、速さに応じて前へ傾く */
   fly(path: (t: number, out: THREE.Vector3) => void, t: number): void {
     const g = this.group, p = g.position, next = this.last;
