@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, cameraProjectionMatrix, cameraViewMatrix, float, instancedBufferAttribute,
-  positionGeometry, screenSize, smoothstep, texture, uniform, varying, vec2, vec4,
+  Fn, cameraProjectionMatrix, cameraViewMatrix, float, instancedBufferAttribute, mix, mx_noise_float,
+  positionGeometry, screenSize, smoothstep, texture, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { Assets } from '../core/assets';
 
@@ -106,7 +106,11 @@ export class StarSky {
       const u = d.y.atan(d.x).div(Math.PI * 2).add(0.5);
       const v = d.z.asin().div(Math.PI).add(0.5);
       const t = (texture(map, vec2(u, v)) as any).level(0).rgb;
-      return vec4(t.mul(t.add(0.25)).mul(0.055).mul(this.brightness), 1);
+      // 画像の粗さを、細かな星雲の濃淡で補う
+      const f = mx_noise_float(d.mul(14)).mul(0.5).add(mx_noise_float(d.mul(37)).mul(0.35)).add(mx_noise_float(d.mul(96)).mul(0.22));
+      const c = t.mul(t.add(0.12)).mul(f.mul(t.x.mul(1.3).add(0.2)).add(1).max(0.15));
+      const grey = c.dot(vec3(0.3, 0.59, 0.11));
+      return vec4(mix(vec3(grey), c, 0.68).mul(0.1).mul(this.brightness), 1);
     })();
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), mat);
     mesh.frustumCulled = false;

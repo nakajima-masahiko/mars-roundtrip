@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, Loop, bool, cameraPosition, dFdx, dFdy, float, min, mix, mx_noise_float, normalGeometry, positionGeometry, positionWorld,
+  Fn, If, Loop, bool, cameraPosition, dFdx, dFdy, float, min, mix, mx_noise_float, mx_noise_vec3, normalGeometry, positionGeometry, positionWorld,
   select, smoothstep, texture, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { EARTH_ATMOSPHERE, LUT_H, LUT_W, MARS_ATMOSPHERE, transmittanceLUT, type AtmosphereSpec } from './atmosphere';
@@ -245,6 +245,11 @@ export function createEarth(day: THREE.Texture, mask: THREE.Texture, steps: numb
       const base = tex(day, uv).rgb.toVar();
       const m0 = tex(mask, uv).toVar();
       const water = smoothstep(0.35, 0.65, m0.b).toVar();
+      if (detail) {
+        // 陸地の細かな濃淡
+        const g = mx_noise_float(p.mul(520)).mul(0.5).add(mx_noise_float(p.mul(1700)).mul(0.5));
+        base.mulAssign(g.mul(0.42).mul(water.oneMinus()).mul(smoothstep(0.9, 0.12, dist)).add(1));
+      }
 
       // 雲。近くでは解像度の不足を細かなノイズで補う
       const near = smoothstep(0.9, 0.12, dist).toVar();
@@ -255,6 +260,10 @@ export function createEarth(day: THREE.Texture, mask: THREE.Texture, steps: numb
         const n = mx_noise_float(p.mul(420)).mul(0.5).add(mx_noise_float(p.mul(1100)).mul(0.3)).add(mx_noise_float(p.mul(2600)).mul(0.2)).toVar();
         const edge = raw.mul(float(1).sub(raw)).mul(4);
         cloud.assign(raw.add(n.mul(edge).mul(0.75).mul(near)).clamp(0, 1));
+        // 画像では消えている薄い雲
+        const bend = mx_noise_float(p.mul(9)).mul(0.5);
+        const thin = mx_noise_float(p.mul(vec3(26, 58, 26)).add(bend.mul(6))).mul(0.55).add(n.mul(0.4)).add(mx_noise_float(p.mul(7)).mul(0.45));
+        cloud.addAssign(smoothstep(0.12, 0.85, thin).mul(0.42).mul(near.mul(0.6).add(0.4)).mul(cloud.oneMinus()));
       }
       cloud.assign(smoothstep(0.06, 0.95, cloud));
 
@@ -326,8 +335,19 @@ export function createMars(maps: MarsMaps, steps: number): Planet {
       }
       // 近くで見たときの細かな起伏
       const near = smoothstep(0.35, 0.05, dist);
-      const n1 = mx_noise_float(p.mul(900));
-      const n2 = mx_noise_float(p.mul(2300));
+      const r1 = mx_noise_vec3(p.mul(700)).toVar();
+      const r2 = mx_noise_vec3(p.mul(2100)).toVar();
+      const rough = r1.xy.mul(0.16).add(r2.xy.mul(0.13)).mul(near).toVar();
+      if (normal) {
+        const r3 = mx_noise_vec3(p.mul(7200)).toVar();
+        rough.addAssign(r3.xy.mul(0.12).mul(smoothstep(0.12, 0.03, dist)));
+        col.mulAssign(r3.z.mul(0.1).mul(smoothstep(0.12, 0.03, dist)).add(1));
+        // 色の濃淡を少し強める
+        col.assign(mix(vec3(0.33, 0.19, 0.115), col, 1.3).max(0.01));
+      }
+      slope.addAssign(rough);
+      const n1 = r1.z;
+      const n2 = r2.z;
       col.mulAssign(n1.mul(0.1).add(n2.mul(0.08)).mul(near).add(1));
 
       const [e, n] = eastNorth(p);

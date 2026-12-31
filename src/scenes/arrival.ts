@@ -5,7 +5,7 @@ import { environment } from '../objects/env';
 import { createFullShip, shipPlumes, type FullShip } from '../objects/fleet';
 import { createMars, type Planet } from '../objects/planet';
 import { loadValles, RELIEF } from '../objects/valles';
-import { SpaceScene } from './space';
+import { STAR_TILT, SpaceScene, galaxyTilt } from './space';
 import type { Shot } from './types';
 
 const R = 3_389_500;
@@ -15,6 +15,8 @@ const DEG = Math.PI / 180;
 const dirOf = (lon: number, lat: number) => new THREE.Vector3(
   Math.cos(lat * DEG) * Math.cos(lon * DEG), Math.sin(lat * DEG), -Math.cos(lat * DEG) * Math.sin(lon * DEG),
 );
+
+const GALAXY = galaxyTilt(new THREE.Vector3(-0.5, -0.1, 1), new THREE.Vector3(0.7, 1, 0));
 
 /** 場面4: 火星到着。接近、マリネリス峡谷の上空、軌道投入 */
 export class ArrivalScene extends SpaceScene {
@@ -51,6 +53,7 @@ export class ArrivalScene extends SpaceScene {
   update(t: number): Shot {
     const s = this.shot;
     s.near = 1;
+    this.sky.setOrientation(t < 20 ? GALAXY : STAR_TILT);
     s.shake = 0;
     s.note = undefined;
     s.bloom = 0.32;

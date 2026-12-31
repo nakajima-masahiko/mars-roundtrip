@@ -21,6 +21,12 @@ export interface Materials {
   fabric: THREE.MeshStandardNodeMaterial;
   rubber: THREE.MeshStandardNodeMaterial;
   red: THREE.MeshStandardNodeMaterial;
+  /** 継ぎ目のない白い塗装。小さな部品に使う */
+  white: THREE.MeshStandardNodeMaterial;
+  wood: THREE.MeshStandardNodeMaterial;
+  cloth: THREE.MeshStandardNodeMaterial;
+  carpet: THREE.MeshStandardNodeMaterial;
+  cream: THREE.MeshStandardNodeMaterial;
 }
 export type MatName = keyof Materials;
 
@@ -51,6 +57,11 @@ export function materials(): Materials {
     glass: new THREE.MeshPhysicalNodeMaterial({ color: 0xcfe6ea, metalness: 0, roughness: 0.08, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }),
     fabric: std({ color: 0xd8d2c6, metalness: 0, roughness: 0.93, normalMap: crumple, normalScale: n(0.35) }),
     rubber: std({ color: 0x26241f, metalness: 0.35, roughness: 0.75 }),
+    white: std({ color: 0xd6d3cb, metalness: 0.02, roughness: 0.62, roughnessMap: gray.roughnessMap }),
+    wood: std({ color: 0xb07a4c, metalness: 0, roughness: 0.6 }),
+    cloth: std({ color: 0x2f5a63, metalness: 0, roughness: 0.95, normalMap: crumple, normalScale: n(0.3) }),
+    carpet: std({ color: 0x59626b, metalness: 0, roughness: 1 }),
+    cream: std({ color: 0xe9dfcd, metalness: 0, roughness: 0.78 }),
     red: std({ color: 0x7a1010, emissive: 0xff2a1a, emissiveIntensity: 5 }),
   };
   return cache;

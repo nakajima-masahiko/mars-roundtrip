@@ -7,13 +7,15 @@ import { createEarth, type Planet } from '../objects/planet';
 import { NOSE_Z, createShip, type Ship } from '../objects/ship';
 import { createCapsule, createParachutes } from '../objects/vehicles';
 import { vec3 } from 'three/tsl';
-import { SpaceScene } from './space';
+import { STAR_TILT, SpaceScene, galaxyTilt } from './space';
 import type { Shot } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const R = 6_371_000;
 const SPLASH = 66;
+
+const GALAXY = galaxyTilt(new THREE.Vector3(0.6, -0.1, 1), new THREE.Vector3(-0.7, 1, 0));
 
 /** 場面8: 復路と帰還。近づく地球、突入、パラシュート、着水 */
 export class ReturnScene extends SpaceScene {
@@ -103,6 +105,7 @@ export class ReturnScene extends SpaceScene {
     const mesh = this.earth.mesh;
     this.earth.time.value = t;
     s.near = 0.5;
+    this.sky.setOrientation(t < 22 ? GALAXY : STAR_TILT);
     this.ship.group.visible = t < 34;
     this.ship.setTime(t);
     this.glow.group.visible = false;

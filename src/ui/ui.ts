@@ -32,7 +32,7 @@ export class UI {
   private segments: HTMLElement[] = [];
   private started = false;
 
-  constructor(private app: App, private sound: SoundControl, private wake: () => void) {
+  constructor(private app: App, private sound: SoundControl, private awake: (on: boolean) => void) {
     $('prev').innerHTML = ICON.prev;
     $('next').innerHTML = ICON.next;
     $('menu').innerHTML = ICON.menu;
@@ -46,6 +46,10 @@ export class UI {
     seek.max = String(DURATION);
     seek.addEventListener('input', () => app.seek(+seek.value));
     $('start').addEventListener('click', () => this.begin());
+    $('startsound').addEventListener('click', () => {
+      this.toggleSound();
+      this.begin();
+    });
     $('again').addEventListener('click', () => {
       app.seek(0);
       this.setPlaying(true);
@@ -120,6 +124,7 @@ export class UI {
   ready(): void {
     $<HTMLButtonElement>('start').disabled = false;
     $('startlabel').textContent = '出発する';
+    $('startsound').hidden = false;
     $('tech').textContent = `描画方式: ${this.app.engine.backend}`;
     for (const r of document.querySelectorAll<HTMLInputElement>('#quality input')) r.checked = r.value === this.app.engine.quality.level;
   }
@@ -136,7 +141,6 @@ export class UI {
     this.app.seek(at ?? 0);
     this.lastInput = performance.now();
     this.setPlaying(true);
-    this.wake();
   }
 
   private toggle(): void {
@@ -151,6 +155,7 @@ export class UI {
 
   setPlaying(on: boolean): void {
     this.app.playing = on;
+    this.awake(on);
     this.refreshButtons();
   }
 
@@ -177,6 +182,7 @@ export class UI {
     if ($('outro').hidden === ended) {
       $('outro').hidden = !ended;
       this.refreshButtons();
+      if (ended) this.awake(false);
     }
     const quiet = this.hideAll || ended || (app.playing && performance.now() - this.lastInput > 4200);
     document.body.classList.toggle('quiet', quiet);

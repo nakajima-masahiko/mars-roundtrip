@@ -68,6 +68,11 @@ export class ViewControl {
     this.zoom = 1;
   }
 
+  /** 視点が変わったかどうかを見分けるための文字列 */
+  get stamp(): string {
+    return `${this.yaw.toFixed(4)},${this.pitch.toFixed(4)},${this.zoom.toFixed(4)}`;
+  }
+
   get moved(): boolean {
     return Math.abs(this.yaw) + Math.abs(this.pitch) + Math.abs(this.zoom - 1) > 0.02;
   }

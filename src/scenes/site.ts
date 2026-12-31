@@ -87,7 +87,7 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
     },
   });
   const storm = new Particles({
-    count: n(320), seed: 6, color: [0.34, 0.185, 0.095], opacity: 0.34,
+    count: n(420), seed: 6, color: [0.24, 0.125, 0.06], opacity: 0.4,
     motion: (r: any, time: any) => {
       const x = r.x.mul(260).add(time.mul(r.w.mul(16).add(24))).mod(260).sub(130);
       const z = r.y.mul(150).sub(75);
