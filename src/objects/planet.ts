@@ -136,7 +136,9 @@ export class Planet {
         const under: N = float(spec.airglow).sub(h).toVar();
         const line: N = select(under.greaterThan(0), under.div(5).add(1).pow(-0.8), under.div(3.2).exp());
         const dark: N = smoothstep(-0.08, -0.28, perp.normalize().dot(sun));
-        const veil: N = smoothstep(-2, 30, h).mul(line).mul(dark).mul(select(b.lessThan(0), float(1), float(0)));
+        const veil: N = smoothstep(-2, 30, h).mul(line).mul(dark).mul(select(b.lessThan(0), float(1), float(0)))
+          // カメラが層より低いときは、真横から見る線にならない
+          .mul(smoothstep(spec.airglow + 15, spec.airglow + 110, cc.sqrt().sub(1).mul(kmR)));
         col.addAssign(mix(vec3(0.085, 0.05, 0.02), vec3(0.045, 0.105, 0.05), smoothstep(-6, 6, under)).mul(veil));
       }
       return vec4(col, alpha);

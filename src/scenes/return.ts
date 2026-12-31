@@ -39,7 +39,8 @@ export class ReturnScene extends SpaceScene {
     const { assets, quality, renderer } = this.ctx;
     const [day, mask] = await Promise.all([assets.texture('earth_day'), assets.texture('earth_mask'), this.loadSky()]);
     this.earth = createEarth(day, mask, quality.atmosphereSteps, quality.level !== 'low');
-    if (this.ctx.reducedMotion) this.earth.lightning.value = 0;
+    // 突入の場面では、地平線の雷が船の光と紛らわしい
+    this.earth.lightning.value = 0;
     this.earth.mesh.scale.setScalar(R);
     this.planets = [this.earth];
     await breathe();
