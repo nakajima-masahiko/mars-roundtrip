@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { rng } from '../core/math';
 import {
   Fn, If, Loop, bool, cameraPosition, dFdx, dFdy, float, min, mix, mx_noise_float, mx_noise_vec3, normalGeometry, positionGeometry, positionWorld,
   select, smoothstep, texture, uniform, varying, vec2, vec3, vec4,
@@ -409,4 +410,28 @@ export function groundTrack(lon: number, lat: number, heading: number, ahead = 0
   const f = north.multiplyScalar(Math.cos(h)).addScaledVector(east, Math.sin(h));
   const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(up, f), up, f)).invert();
   return q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -ahead));
+}
+
+/** 火星の月フォボス。27×22×18 km のいびつな形で、+z にスティックニー・クレーターがある（単位 m） */
+export function createPhobos(): THREE.Mesh {
+  const g = new THREE.IcosahedronGeometry(1, 24);
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const v = new THREE.Vector3(), c = new THREE.Vector3();
+  const r = rng(1877);
+  const pits = Array.from({ length: 60 }, (_, i) => {
+    const y = r() * 2 - 1, a = r() * Math.PI * 2, k = Math.sqrt(1 - y * y);
+    return i ? { at: new THREE.Vector3(Math.cos(a) * k, y, Math.sin(a) * k), size: 0.05 + 0.2 * r() ** 3 } : { at: new THREE.Vector3(0.25, 0.1, 1).normalize(), size: 0.4 };
+  });
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).normalize();
+    let h = 1 + 0.05 * Math.sin(v.x * 3.1 + 1) * Math.cos(v.y * 2.7) + 0.035 * Math.sin(v.z * 5.3 + v.x * 4.1);
+    for (const p of pits) {
+      const d = v.angleTo(p.at) / p.size;
+      if (d < 1.5) h += p.size * (d < 1 ? -0.24 * (1 - d * d) + 0.03 : 0.03 * (1.5 - d) * 2);
+    }
+    c.copy(v).multiplyScalar(h * 1000);
+    pos.setXYZ(i, c.x * 13, c.y * 9.1, c.z * 11.4);
+  }
+  g.computeVertexNormals();
+  return new THREE.Mesh(g, new THREE.MeshStandardNodeMaterial({ color: 0xa89b8e, roughness: 1, metalness: 0 }));
 }
