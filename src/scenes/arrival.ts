@@ -20,6 +20,8 @@ const dirOf = (lon: number, lat: number) => new THREE.Vector3(
   Math.cos(lat * DEG) * Math.cos(lon * DEG), Math.sin(lat * DEG), -Math.cos(lat * DEG) * Math.sin(lon * DEG),
 );
 
+/** フォボスのそばを通る場面が始まる時刻 */
+const FLYBY = 11.5;
 /** 観測室の場面が始まる時刻 */
 const WINDOW = 32;
 
@@ -68,7 +70,7 @@ export class ArrivalScene extends SpaceScene {
     this.ship.group.add(this.plumes.group, this.glow);
     this.glow.position.set(0, 0, -72);
     await breathe();
-    this.phobos = createPhobos();
+    this.phobos = await createPhobos();
     this.phobos.castShadow = this.phobos.receiveShadow = false;
     this.scene.add(this.mars.mesh, this.ship.group, this.phobos, this.phobosTag.sprite);
     await breathe();
@@ -89,7 +91,7 @@ export class ArrivalScene extends SpaceScene {
     this.inside.environment = environment(renderer, { sun: new THREE.Vector3(0, 0, 1), sunPower: 0, space: [0.1, 0.105, 0.12], planet: new THREE.Vector3(0, -0.4, 1), planetEdge: 0.75, planetColor: [0.95, 0.48, 0.25] });
   }
 
-  private readonly camA = track([[0, 88, 34, -196], [20, 46, 22, -150]]);
+  private readonly camA = track([[0, 88, 34, -196], [FLYBY, 50, 23, -154]]);
   private readonly camC = track([[41, 84, 58, 118], [60, 138, 74, 40]]);
 
   update(t: number): Shot {
@@ -113,14 +115,15 @@ export class ArrivalScene extends SpaceScene {
       p.time.value = t;
     }
     this.glow.intensity = burn * 2600 * flicker;
-    s.fade = Math.max(smooth(1.6 - t, 0, 1.6), smooth(t, 19, 20) * (1 - smooth(t, 20, 21.2)), 1 - Math.min(1, Math.abs(t - WINDOW) / 0.8), smooth(t, 40, 41) * (1 - smooth(t, 41, 42)), smooth(t, 59, 60));
+    s.fade = Math.max(smooth(1.6 - t, 0, 1.6), 1 - Math.min(1, Math.abs(t - FLYBY) / 0.7), smooth(t, 19, 20) * (1 - smooth(t, 20, 21.2)), 1 - Math.min(1, Math.abs(t - WINDOW) / 0.8), smooth(t, 40, 41) * (1 - smooth(t, 41, 42)), smooth(t, 59, 60));
     const mesh = this.mars.mesh;
     this.phobos.visible = t < 20;
-    this.phobosTag.opacity = smooth(t, 16.8, 17.6) * (1 - smooth(t, 18.8, 19.4));
+    this.phobosTag.opacity = smooth(t, FLYBY + 1.2, FLYBY + 2.2) * (1 - smooth(t, 18.2, 19));
 
+    if (t >= FLYBY && t < 20) return this.flyby(t);
     if (t < 20) {
       // 接近。船の行く手で火星が大きくなる
-      const d = Math.exp(lerp(Math.log(2.6e8), Math.log(1.25e7), ease(ramp(t, 0, 20)) * 0.55 + ramp(t, 0, 20) * 0.45));
+      const d = Math.exp(lerp(Math.log(2.6e8), Math.log(1.6e7), ease(ramp(t, 0, FLYBY + 1)) * 0.55 + ramp(t, 0, FLYBY + 1) * 0.45));
       this.ship.group.position.set(0, 0, 0);
       mesh.position.copy(new THREE.Vector3(-0.17, 0.05, 1).normalize().multiplyScalar(d));
       mesh.rotation.set(0.25, 2.7 + t * 0.012, 0.42);
@@ -196,6 +199,44 @@ export class ArrivalScene extends SpaceScene {
     return s;
   }
 
+  private passing = 0;
+
+  /** 月と火星を置く。縦長の画面（tall が 1）では、上に火星、下に月が来るようにする */
+  private arrange(tall: number): void {
+    const u = this.passing;
+    // 船の横を、いびつな月が毎秒2 km ほどで流れていく
+    this.phobos.position.set(lerp(lerp(-15_500, -9_500, u), -3_500, tall), lerp(lerp(-7_500, -5_500, u), lerp(-21_000, -15_500, u), tall), lerp(52_000, 36_000, u));
+    this.phobosTag.sprite.position.copy(this.phobos.position).add(new THREE.Vector3(0, 10_500, 0));
+    // 火星の中心から 9,376 km。火星は、見かけの直径が42度になる
+    this.mars.mesh.position.set(lerp(0.5, 0.12, tall), lerp(0.03, 0.42, tall), 1).normalize().multiplyScalar(9.376e6);
+    this.mars.mesh.updateMatrixWorld();
+  }
+
+  /** 軌道へ入る前に、火星の月フォボスのそばを通り過ぎる */
+  private flyby(t: number): Shot {
+    const s = this.shot, u = ramp(t, FLYBY, 20);
+    const mesh = this.mars.mesh;
+    this.sky.setOrientation(STAR_TILT);
+    this.ship.group.position.set(0, 0, 0);
+    this.phobos.rotation.set(0.1, 2.74 + 0.16 * u, -0.2);
+    this.passing = u;
+    this.arrange(0);
+    mesh.rotation.set(0.25, 3.0 + t * 0.012, 0.42);
+    this.setSun(new THREE.Vector3(0.76, 0.42, -0.34));
+    this.sun.intensity = 2.5;
+    this.scene.environmentIntensity = 0.1;
+    this.sky.brightness.value = 0.6;
+    s.cut = 4;
+    s.breadth = 0.3;
+    s.far = 1e9;
+    s.position.set(lerp(-34, -60, u), lerp(52, 38, u), lerp(-230, -262, u));
+    s.target.set(lerp(-12, -20, u), 14, 40);
+    s.fov = 46;
+    s.exposure = 1.2;
+    this.readout = { altitudeOf: '火星', altitudeKm: (9.376e6 - R) / 1000 };
+    return s;
+  }
+
   /** 観測室の窓から、6人のうちの3人が火星を見る */
   private window(t: number): Shot {
     const s = this.shot;
@@ -230,6 +271,7 @@ export class ArrivalScene extends SpaceScene {
       this.outside.update(camera);
       return;
     }
+    if (this.shot.cut === 4) this.arrange(smooth(1.5 - camera.aspect, 0, 0.9));
     super.beforeRender(camera);
     if (this.phobosTag.sprite.visible) this.phobosTag.update(camera);
   }

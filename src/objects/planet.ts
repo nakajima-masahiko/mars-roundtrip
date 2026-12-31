@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { rng } from '../core/math';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { breathe, rng } from '../core/math';
 import {
-  Fn, If, Loop, bool, cameraPosition, dFdx, dFdy, float, min, mix, mx_noise_float, mx_noise_vec3, normalGeometry, positionGeometry, positionWorld,
-  select, smoothstep, texture, uniform, varying, vec2, vec3, vec4,
+  Fn, If, Loop, bool, cameraPosition, dFdx, dFdy, float, min, mix, mx_noise_float, mx_noise_vec3, normalGeometry, normalLocal, positionGeometry, positionLocal, positionWorld,
+  select, smoothstep, texture, transformNormalToView, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { craterMap } from './terrain';
 import { EARTH_ATMOSPHERE, LUT_H, LUT_W, MARS_ATMOSPHERE, transmittanceLUT, type AtmosphereSpec } from './atmosphere';
@@ -450,17 +451,24 @@ export function groundTrack(lon: number, lat: number, heading: number, ahead = 0
   return q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -ahead));
 }
 
-/** 火星の月フォボス。27×22×18 km のいびつな形で、+z にスティックニー・クレーターがある（単位 m） */
-export function createPhobos(): THREE.Mesh {
-  const g = new THREE.IcosahedronGeometry(1, 24);
+/**
+ * 火星の月フォボス。26×23×18 km のいびつな形で、+z にスティックニー・クレーターがある（単位 m）。
+ * 近くを通るときのために、細かなくぼみと平行な溝を法線で描く。
+ */
+export async function createPhobos(): Promise<THREE.Mesh> {
+  const raw = new THREE.IcosahedronGeometry(1, 36);
+  raw.deleteAttribute('uv');
+  raw.deleteAttribute('normal');
+  const g = mergeVertices(raw, 1e-5);
   const pos = g.getAttribute('position') as THREE.BufferAttribute;
-  const v = new THREE.Vector3(), c = new THREE.Vector3();
+  const v = new THREE.Vector3();
   const r = rng(1877);
-  const pits = Array.from({ length: 60 }, (_, i) => {
+  const pits = Array.from({ length: 90 }, (_, i) => {
     const y = r() * 2 - 1, a = r() * Math.PI * 2, k = Math.sqrt(1 - y * y);
-    return i ? { at: new THREE.Vector3(Math.cos(a) * k, y, Math.sin(a) * k), size: 0.05 + 0.2 * r() ** 3 } : { at: new THREE.Vector3(0.25, 0.1, 1).normalize(), size: 0.4 };
+    return i ? { at: new THREE.Vector3(Math.cos(a) * k, y, Math.sin(a) * k), size: 0.045 + 0.21 * r() ** 3.4 } : { at: new THREE.Vector3(0.25, 0.1, 1).normalize(), size: 0.4 };
   }).map((p) => ({ ...p, edge: Math.cos(1.5 * p.size) }));
   for (let i = 0; i < pos.count; i++) {
+    if (i % 3000 === 0) await breathe();
     v.fromBufferAttribute(pos, i).normalize();
     let h = 1 + 0.05 * Math.sin(v.x * 3.1 + 1) * Math.cos(v.y * 2.7) + 0.035 * Math.sin(v.z * 5.3 + v.x * 4.1);
     for (const p of pits) {
@@ -468,11 +476,39 @@ export function createPhobos(): THREE.Mesh {
       const dot = v.dot(p.at);
       if (dot < p.edge) continue;
       const d = Math.acos(Math.min(1, dot)) / p.size;
-      if (d < 1.5) h += p.size * (d < 1 ? -0.24 * (1 - d * d) + 0.03 : 0.03 * (1.5 - d) * 2);
+      // スティックニーは、壁が急で底が平ら
+      if (p === pits[0]) h += d < 1 ? -0.15 * (1 - d ** 4) + 0.02 : d < 1.5 ? 0.02 * (1.5 - d) * 2 : 0;
+      else if (d < 1.5) h += p.size * (d < 1 ? -0.27 * (1 - d * d) + 0.035 : 0.035 * (1.5 - d) * 2);
     }
-    c.copy(v).multiplyScalar(h * 1000);
-    pos.setXYZ(i, c.x * 13, c.y * 9.1, c.z * 11.4);
+    pos.setXYZ(i, v.x * h * 13000, v.y * h * 9100, v.z * h * 11400);
   }
   g.computeVertexNormals();
-  return new THREE.Mesh(g, new THREE.MeshStandardNodeMaterial({ color: 0xa89b8e, roughness: 1, metalness: 0 }));
+  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
+  const p: N = positionLocal.div(1000), n: N = normalLocal;
+  const side: N = n.abs().pow(4);
+  const w: N = side.div(side.x.add(side.y).add(side.z));
+  const map = craterMap();
+  // 3方向から貼ったくぼみの図。xyz が法線のずれ、w が明るさ
+  const pitted = (km: number, shift: number): N => {
+    const q: N = p.div(km).add(shift);
+    const a: N = texture(map, q.zy), b: N = texture(map, q.xz), c: N = texture(map, q.xy);
+    const tilt = (s: N): N => s.xy.mul(2).sub(1);
+    return vec4(vec3(0, tilt(a).y, tilt(a).x).mul(w.x).add(vec3(tilt(b).x, 0, tilt(b).y).mul(w.y)).add(vec3(tilt(c).x, tilt(c).y, 0).mul(w.z)),
+      a.z.mul(w.x).add(b.z.mul(w.y)).add(c.z.mul(w.z)));
+  };
+  // 幅が数百 m の浅い溝が、何本も平行に走る。スティックニーから離れるほど浅い
+  const axis: N = vec3(0.18, 0.95, -0.24).normalize();
+  const line: N = p.dot(axis).add(mx_noise_float(p.mul(0.16)).mul(0.9)).mul(4.4);
+  const groove: N = line.sin().pow(3).mul(smoothstep(-0.05, 0.35, mx_noise_float(p.mul(vec3(0.12, 0.5, 0.12)).add(5)))).mul(smoothstep(-9, 6, p.z));
+  mat.normalNode = Fn(() => {
+    const d: N = pitted(9, 0.31).xyz.mul(0.75).add(pitted(2.6, 0.77).xyz.mul(0.7)).add(axis.mul(groove).mul(0.4));
+    return transformNormalToView(n.add(d.sub(n.mul(d.dot(n)))).normalize()).normalize();
+  })();
+  mat.colorNode = Fn(() => {
+    const tone: N = pitted(9, 0.31).w.sub(0.5).mul(0.5).add(pitted(2.6, 0.77).w.sub(0.5).mul(0.6)).add(mx_noise_float(p.mul(0.35)).mul(0.13)).add(1);
+    // くぼみの縁には、青みのある新しい地肌がのぞく
+    const fresh: N = smoothstep(0.1, 0.55, mx_noise_float(p.mul(0.2).add(9)));
+    return mix(vec3(0.36, 0.3, 0.255), vec3(0.34, 0.335, 0.33), fresh).mul(tone);
+  })();
+  return new THREE.Mesh(g, mat);
 }
