@@ -62,6 +62,12 @@ export class UI {
       app.seek(0);
       this.setPlaying(true);
     });
+    $('pick').addEventListener('click', () => this.openScenes());
+    // 共有の画面がある端末だけに出す。閉じただけのときは、何も伝えない
+    $('share').hidden = !('share' in navigator);
+    $('share').addEventListener('click', () => {
+      navigator.share({ title: document.title, url: location.origin + location.pathname }).catch(() => {});
+    });
     $('play').addEventListener('click', () => this.toggle());
     $('prev').addEventListener('click', () => this.jump(-1));
     $('next').addEventListener('click', () => this.jump(1));
@@ -246,7 +252,9 @@ export class UI {
       b.type = 'button';
       b.append(img, name, at);
       b.addEventListener('click', () => {
+        const ended = this.app.time >= DURATION;
         this.app.seek(c.start + 0.01);
+        if (ended) this.setPlaying(true);
         dialog.close();
       });
       li.append(b);
