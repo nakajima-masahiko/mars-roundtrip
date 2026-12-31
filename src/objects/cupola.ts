@@ -89,14 +89,15 @@ k.add('fabric', inward(latheGeo([[ROOM, -5.2], [ROOM, -0.3], [ROOM - 0.25, -0.05
     this.group.add(this.glow);
   }
 
-  setTime(t: number): void {
+  /** side を -1 にすると、並び方が左右逆になる */
+  setTime(t: number, side: 1 | -1 = 1): void {
     const at = [[-0.62, -1.62, -0.72, 0.1], [0.5, -1.5, -0.62, -0.17], [1.28, -1.86, -1.05, -0.34]] as const;
     this.crew.forEach((c, i) => {
       const [x, y, z, roll] = at[i]!;
       const p = t * 0.45 + i * 2.1;
       c.walk(0.5 + i, 0.35);
-      c.group.position.set(x + 0.025 * Math.sin(p * 0.8), y + 0.035 * Math.sin(p), z);
-      c.group.rotation.set(0.1 + 0.015 * Math.sin(p * 1.2), [0.14, -0.16, -0.42][i]! + 0.05 * Math.sin(p * 0.6), roll + 0.02 * Math.sin(p * 0.9), 'ZYX');
+      c.group.position.set((x + 0.025 * Math.sin(p * 0.8)) * side, y + 0.035 * Math.sin(p), z);
+      c.group.rotation.set(0.1 + 0.015 * Math.sin(p * 1.2), ([0.14, -0.16, -0.42][i]! + 0.05 * Math.sin(p * 0.6)) * side, (roll + 0.02 * Math.sin(p * 0.9)) * side, 'ZYX');
     });
   }
 }

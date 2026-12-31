@@ -1,9 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
+import { Cupola } from '../objects/cupola';
 import { EntryGlow, Particles } from '../objects/effects';
 import { environment } from '../objects/env';
 import { EarthSea, waveHeight, waveNormal } from '../objects/ocean';
 import { createEarth, groundTrack, type Planet } from '../objects/planet';
+import { StarSky } from '../objects/stars';
 import { NOSE_Z, createShip, type Ship } from '../objects/ship';
 import { createCapsule, createParachutes, createRecoveryShip, createTender } from '../objects/vehicles';
 import { vec3 } from 'three/tsl';
@@ -14,6 +16,8 @@ import type { Shot } from './types';
 
 const R = 6_371_000;
 const SPLASH = 66;
+/** 観測室の窓から地球を見る時刻 */
+const WINDOW = 13.5;
 
 const GALAXY = galaxyTilt(new THREE.Vector3(0.6, -0.1, 1), new THREE.Vector3(-0.7, 1, 0));
 
@@ -36,9 +40,14 @@ export class ReturnScene extends SpaceScene {
   private readonly seaSun = new THREE.DirectionalLight(0xffc890, 3.2);
   private atSea = false;
 
+  private readonly inside = new THREE.Scene();
+  private cupola!: Cupola;
+  private outside!: Planet;
+  private indoors = false;
+
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
-    const [day, mask] = await Promise.all([assets.texture('earth_day'), assets.texture('earth_mask'), this.loadSky()]);
+    const [day, mask, insideSky] = await Promise.all([assets.texture('earth_day'), assets.texture('earth_mask'), StarSky.load(assets), this.loadSky()]);
     this.earth = createEarth(day, mask, quality.atmosphereSteps, quality.level !== 'low');
     // 突入の場面では、地平線の雷が船の光と紛らわしい
     this.earth.lightning.value = 0;
@@ -57,6 +66,18 @@ export class ReturnScene extends SpaceScene {
     });
     await breathe();
     this.shadows(66);
+
+    await breathe();
+    this.outside = createEarth(day, mask, quality.atmosphereSteps, quality.level !== 'low');
+    this.outside.lightning.value = 0;
+    this.outside.mesh.scale.setScalar(R);
+    insideSky.setOrientation(STAR_TILT);
+    insideSky.brightness.value = 0.8;
+    this.cupola = await Cupola.create();
+    this.cupola.glow.color.set(0x8fb8ff);
+    this.inside.add(insideSky.group, this.outside.mesh, this.cupola.group);
+    await breathe();
+    this.inside.environment = environment(renderer, { sun: new THREE.Vector3(0, 0, 1), sunPower: 0, space: [0.12, 0.115, 0.11], planet: new THREE.Vector3(0, 0, 1), planetEdge: 0.85, planetColor: [0.5, 0.72, 1.1] });
 
     await breathe();
     this.sea = new EarthSea(quality.level);
@@ -98,11 +119,11 @@ export class ReturnScene extends SpaceScene {
   }
 
   override get views(): THREE.Scene[] {
-    return [this.scene, this.surface];
+    return [this.scene, this.inside, this.surface];
   }
 
   override get active(): THREE.Scene {
-    return this.atSea ? this.surface : this.scene;
+    return this.atSea ? this.surface : this.indoors ? this.inside : this.scene;
   }
 
   private readonly camA = track([[0, -92, 40, -188], [22, -42, 24, -146]]);
@@ -115,7 +136,15 @@ export class ReturnScene extends SpaceScene {
     s.pitch = [-1.2, 1.2];
     s.shake = 0;
     s.floor = undefined;
-    s.fade = Math.max(smooth(1.4 - t, 0, 1.4), ...[22, 34, 51].map((c) => 1 - Math.min(1, Math.abs(t - c) / 0.8)));
+    s.control = 'orbit';
+    s.breadth = undefined;
+    this.indoors = t >= WINDOW && t < 22;
+    if (this.indoors) {
+      s.fade = Math.max(...[WINDOW, 22].map((c) => 1 - Math.min(1, Math.abs(t - c) / 0.8)));
+      this.atSea = false;
+      return this.window(t, s);
+    }
+    s.fade = Math.max(smooth(1.4 - t, 0, 1.4), ...[WINDOW, 22, 34, 51].map((c) => 1 - Math.min(1, Math.abs(t - c) / 0.8)));
     this.atSea = t >= 51;
     if (this.atSea) return this.home(t, s);
 
@@ -130,8 +159,8 @@ export class ReturnScene extends SpaceScene {
     this.sun.intensity = 3.3;
     this.sun.color.setRGB(1, 0.95, 0.88);
     if (t < 22) {
-      const k = ramp(t, 0, 22);
-      const d = Math.exp(lerp(Math.log(2.4e9), Math.log(2.6e7), 0.35 * k + 0.65 * ease(k)));
+      const k = ramp(t, 0, WINDOW + 1);
+      const d = Math.exp(lerp(Math.log(2.4e9), Math.log(5.5e7), 0.35 * k + 0.65 * ease(k)));
       mesh.position.copy(new THREE.Vector3(0.2, 0.03, 1).normalize().multiplyScalar(d));
       mesh.rotation.set(0.41, 3.4 + t * 0.02, 0);
       this.setSun(new THREE.Vector3(-0.85, 0.3, -0.3));
@@ -286,7 +315,36 @@ export class ReturnScene extends SpaceScene {
     return s;
   }
 
+  /** 行きに火星を見たのと同じ窓から、地球を見る */
+  private window(t: number, s: Shot): Shot {
+    const u = ramp(t, WINDOW, 22);
+    this.cupola.setTime(t + 40, -1);
+    this.cupola.glow.intensity = 2.2;
+    this.inside.environmentIntensity = 0.16;
+    const mesh = this.outside.mesh;
+    mesh.position.set(0.07, 0.03, 1).normalize().multiplyScalar(lerp(3.1e7, 2.55e7, u));
+    mesh.quaternion.copy(groundTrack(128, 22, 0, 0)).premultiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0.1, 0.1, -1).normalize()));
+    this.outside.sunDirection.set(-0.72, 0.3, -0.62).normalize();
+    this.outside.time.value = t;
+    s.cut = 5;
+    s.control = 'look';
+    s.breadth = 0.5;
+    s.near = 0.05;
+    s.far = 6e7;
+    s.position.set(lerp(0.3, -0.1, u), lerp(0.04, 0.1, u), lerp(-3.8, -3.25, u));
+    s.target.set(0, 0, 0);
+    s.fov = 50;
+    s.exposure = 1.05;
+    s.bloom = 0.22;
+    this.readout = {};
+    return s;
+  }
+
   override beforeRender(camera: THREE.PerspectiveCamera): void {
+    if (this.indoors) {
+      this.outside.update(camera);
+      return;
+    }
     if (this.shot.cut === 1) {
       // カプセルの下に日本列島が見える向き。上が北。縦長の画面では、見える範囲に合わせて手前へずらす
       const tall = smooth(1.5 - camera.aspect, 0, 0.8);
