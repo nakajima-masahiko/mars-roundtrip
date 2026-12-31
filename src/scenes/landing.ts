@@ -31,7 +31,7 @@ export class LandingScene extends SpaceScene {
     this.ship = createShip();
     this.lander = createLander();
     // 耐熱面（-z）を進行方向（+z）へ向けるため、突入の光を逆向きに重ねる
-    this.glow = new EntryGlow(5.6, 58, [3.0, 1.9, 1.25], [1.15, 0.3, 0.09]);
+    this.glow = new EntryGlow(5.6, 58, [3.4, 1.75, 0.95], [1.5, 0.36, 0.09]);
     this.glow.group.rotation.y = Math.PI;
     this.lander.group.add(this.glow.group, this.entryLight);
     this.entryLight.position.set(0, 0, -7);

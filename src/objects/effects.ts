@@ -195,17 +195,19 @@ export class EntryGlow {
         const v: N = (cameraPosition as N).sub(positionWorld).normalize();
         const f: N = (normalWorld as N).dot(v).abs();
         // 薄い殻なので、縁ほど厚く光って見える。輪郭そのものはぼかす
-        const facing: N = f.oneMinus().pow(l.sharp).add(0.12).mul(smoothstep(0, 0.42, f)).mul(1.8);
+        const facing: N = f.oneMinus().pow(l.sharp).add(i ? 0.12 : 0.42).mul(smoothstep(0, 0.42, f)).mul(1.8);
         const back: N = p.z.negate().div(L).clamp(0, 1);
         const front: N = smoothstep(-0.2 * radius, 0.75 * radius, p.z);
         const ang: N = p.xy.normalize();
         // 前から後ろへ流れる筋
         const q: N = vec3(ang.mul(3.2 + i), p.z.div(radius).mul(0.5).add(this.time.mul(5.5 + i)));
         const n: N = mx_noise_float(q).mul(0.6).add(mx_noise_float(q.mul(vec3(3.1, 3.1, 1.7))).mul(0.4));
+        // 外側の層は正面では消し、輪に見えないようにする
+        const only: N = i ? smoothstep(0.75 * radius, -0.7 * radius, p.z) : float(1);
         const streak: N = n.mul(1.5).add(0.62).max(0);
         const body: N = back.oneMinus().pow(1.7).mul(mix(streak, float(1), front.mul(0.75)));
         const c: N = mix(vec3(...cool), vec3(...hot), front.mul(0.85).add(back.oneMinus().pow(5).mul(0.35)).clamp(0, 1));
-        return vec4(c.mul(body).mul(facing).mul(front.mul(0.35).add(0.75)).mul(l.gain).mul(this.power), 1);
+        return vec4(c.mul(body).mul(facing).mul(front.mul(0.35).add(0.75)).mul(l.gain).mul(only).mul(this.power), 1);
       })();
       const m = new THREE.Mesh(g, mat);
       m.renderOrder = 7 + i;

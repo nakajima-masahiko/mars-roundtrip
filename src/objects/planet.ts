@@ -352,10 +352,10 @@ export function createMars(maps: MarsMaps, steps: number): Planet {
         // 色の濃淡を少し強める
         col.assign(mix(vec3(0.33, 0.19, 0.115), col, 1.3).max(0.01));
       }
-      slope.addAssign(rough);
+      slope.addAssign(normal ? rough : rough.mul(0.3));
       const n1 = r1.z;
       const n2 = r2.z;
-      col.mulAssign(n1.mul(0.1).add(n2.mul(0.08)).mul(near).add(1));
+      col.mulAssign(n1.mul(0.1).add(n2.mul(0.08)).mul(near).mul(normal ? 1 : 0.55).add(1));
 
       const [e, n] = eastNorth(p);
       const mu = sun.dot(p).toVar();

@@ -154,6 +154,54 @@ function mottle(size: number): THREE.DataTexture {
   return t;
 }
 
+/** 上空から見たときの、大小のクレーターと丘（つなぎ目なし）。RG に傾き、B に明るさ */
+function craterTile(size: number): THREE.DataTexture {
+  const h = new Float32Array(size * size);
+  const r = rng(58);
+  const add = (cx: number, cy: number, reach: number, f: (d: number, a: number) => number) => {
+    const n = Math.ceil(reach);
+    for (let y = -n; y <= n; y++) for (let x = -n; x <= n; x++) {
+      const d = Math.hypot(x, y);
+      if (d >= reach) continue;
+      const k = ((Math.floor(cy) + y + size * 4) % size) * size + ((Math.floor(cx) + x + size * 4) % size);
+      h[k] = h[k]! + f(d, Math.atan2(y, x));
+    }
+  };
+  // なだらかな丘
+  for (let i = 0; i < 90; i++) {
+    const R = 18 + r() * 60, a = (r() - 0.5) * 5;
+    add(r() * size, r() * size, R, (d) => a * (0.5 + 0.5 * Math.cos((d / R) * Math.PI)));
+  }
+  for (let i = 0; i < 210; i++) {
+    const R = 1.4 + 24 * r() ** 9 + 2.6 * r() ** 2;
+    const fresh = 0.35 + 0.65 * r(), p = r() * 7;
+    add(r() * size, r() * size, R * 2.2, (d, a) => {
+      const q = (d / R) * (1 + 0.06 * Math.sin(a * 3 + p) + 0.04 * Math.sin(a * 7 + p * 2));
+      const z = q < 1 ? -0.3 + 0.42 * q ** 2.6 : 0.12 * Math.exp(-(q - 1) * 4.2) * smooth(2.2 - q, 0, 0.6);
+      return z * R * fresh * 0.9;
+    });
+  }
+  const out = new Uint8Array(size * size * 4);
+  const at = (x: number, y: number) => h[((y + size) % size) * size + ((x + size) % size)]!;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const o = (y * size + x) * 4;
+    const dx = (at(x - 1, y) - at(x + 1, y)) * 0.9, dy = (at(x, y - 1) - at(x, y + 1)) * 0.9;
+    const l = 1 / Math.hypot(dx, dy, 1);
+    out[o] = 127.5 + 127.5 * dx * l;
+    out[o + 1] = 127.5 + 127.5 * dy * l;
+    out[o + 2] = clamp(128 + at(x, y) * 9, 0, 255);
+    out[o + 3] = 255;
+  }
+  const t = new THREE.DataTexture(out, size, size);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+
 export const SOIL: [number, number, number] = [0.385, 0.2, 0.108];
 
 /** 基地を中心に、遠くほど粗くなる円形の格子 */
@@ -206,10 +254,19 @@ export function createGround(field: HeightField, quality: Quality): THREE.Mesh {
     const c = Math.cos(r), n = Math.sin(r);
     return texture(tile, vec2(p.x.mul(c).sub(p.z.mul(n)), p.x.mul(-n).sub(p.z.mul(c))).div(s)) as N;
   };
-  const fine = tex(5.3, 0.4), mid = tex(37, 1.1), broad = tex(260, 0.2);
+  const fine = tex(5.3, 0.4), mid = tex(37, 1.1);
+  const pits = craterTile(512);
+  const aerial = (s: number, r: number): N => {
+    const c = Math.cos(r), n = Math.sin(r);
+    return texture(pits, vec2(p.x.mul(c).sub(p.z.mul(n)), p.x.mul(-n).sub(p.z.mul(c))).div(s)) as N;
+  };
+  // 大きさと向きの違う2枚を重ねて、くり返しを目立たなくする
+  const pitA = aerial(1430, 0.7), pitB = aerial(6100, 2.3);
+  const high: N = smoothstep(120, 700, dist);
   mat.colorNode = Fn(() => {
     const big: N = texture(spots, p.xz.div(5200)).rgb;
-    const small: N = texture(spots, p.xz.div(310).add(0.3)).rgb;
+    const q: N = vec2(p.x.mul(0.8).sub(p.z.mul(0.6)), p.x.mul(0.6).add(p.z.mul(0.8)));
+    const small: N = mix(texture(spots, p.xz.div(310).add(0.3)).rgb, texture(spots, q.div(1870)).rgb, smoothstep(150, 600, dist).mul(0.85));
     const base: N = vec3(...SOIL).toVar();
     base.mulAssign(big.r.mul(0.75).add(small.g.mul(0.5)).add(0.4));
     // 明るい砂がたまった場所と、暗い岩盤が出た場所
@@ -219,11 +276,12 @@ export function createGround(field: HeightField, quality: Quality): THREE.Mesh {
     base.mulAssign(mix(float(1), fine.b.mul(1.15).add(0.42), near.mul(0.75)));
     base.mulAssign(mid.b.mul(0.5).add(0.75));
     base.mulAssign(w.mul(0.14).oneMinus());
+    base.mulAssign(mix(float(1), pitA.b.add(pitB.b).mul(0.75).add(0.25), high));
     return base;
   })();
   const a: N = mix(vec2(0.5) as N, fine.rg, smoothstep(70, 10, dist).mul(0.95).mul(w.mul(0.45).oneMinus()));
-  const b: N = mix(vec2(0.5) as N, mid.rg, smoothstep(900, 60, dist).mul(0.42));
-  const c: N = mix(vec2(0.5) as N, broad.rg, smoothstep(9000, 500, dist).mul(0.3));
+  const b: N = mix(vec2(0.5) as N, mid.rg, smoothstep(500, 60, dist).mul(0.42));
+  const c: N = mix(vec2(0.5) as N, pitA.rg.add(pitB.rg).sub(0.5), high.mul(0.7));
   const sum: N = a.add(b).add(c).sub(1);
   mat.normalNode = normalMap(vec3(sum, 1));
   const m = new THREE.Mesh(g, mat);

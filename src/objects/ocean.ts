@@ -113,7 +113,9 @@ export class EarthSea {
       const vd: N = v.div(dist);
       const sx: N = float(0).toVar(), sz: N = float(0).toVar();
       for (const w of WAVES) {
-        const c: N = flat.x.mul(w.x).add(flat.y.mul(w.z)).sub(this.time.mul(w.w)).cos().mul(w.a);
+        // 遠くでは規則正しい縞に見えるので、短い波から順に消す
+        const len = (2 * Math.PI) / Math.hypot(w.x, w.z);
+        const c: N = flat.x.mul(w.x).add(flat.y.mul(w.z)).sub(this.time.mul(w.w)).cos().mul(w.a).mul(smoothstep(len * 14, len * 4, dist));
         sx.addAssign(c.mul(w.x));
         sz.addAssign(c.mul(w.z));
       }
@@ -124,6 +126,18 @@ export class EarthSea {
       const q2: N = vec3(flat.mul(2.7).sub(vec2(T.mul(0.5), T.mul(-0.8))), T.mul(0.9));
       sx.addAssign(mx_noise_float(q1).mul(0.16).add(mx_noise_float(q2).mul(0.11)).mul(near.mul(0.85).add(0.15)));
       sz.addAssign(mx_noise_float(q1.add(17)).mul(0.16).add(mx_noise_float(q2.add(31)).mul(0.11)).mul(near.mul(0.85).add(0.15)));
+      const q3: N = vec3(flat.mul(8.3).add(vec2(T.mul(0.9), T.mul(0.6))), T.mul(1.6));
+      const close: N = smoothstep(70, 4, dist);
+      sx.addAssign(mx_noise_float(q3).mul(0.09).mul(close));
+      sz.addAssign(mx_noise_float(q3.add(43)).mul(0.09).mul(close));
+      // 遠くの海面は、大きさの違う不規則なうねりで描く
+      const wide: N = smoothstep(90, 420, dist);
+      const w1: N = vec3(flat.mul(vec2(0.021, 0.034)).add(T.mul(0.05)), T.mul(0.12));
+      const w2: N = vec3(flat.mul(vec2(0.074, 0.105)).sub(T.mul(0.09)), T.mul(0.2));
+      const w3: N = vec3(flat.mul(0.0032), 4);
+      const calm: N = mx_noise_float(w3).mul(0.7).add(1);
+      sx.addAssign(mx_noise_float(w1).mul(0.09).add(mx_noise_float(w2).mul(0.11)).mul(calm).mul(wide));
+      sz.addAssign(mx_noise_float(w1.add(9)).mul(0.09).add(mx_noise_float(w2.add(7)).mul(0.11)).mul(calm).mul(wide));
       const fade: N = smoothstep(9000, 200, dist).mul(0.85).add(0.15);
       const n: N = vec3(sx.negate().mul(fade), 1, sz.negate().mul(fade)).normalize().toVar();
       const refl: N = vd.sub(n.mul(vd.dot(n).mul(2))).toVar();
