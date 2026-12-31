@@ -49,6 +49,8 @@ export class Planet {
   readonly sunDirection = new THREE.Vector3(1, 0, 0);
   readonly sunIntensity = uniform(3.4);
   readonly time = uniform(0);
+  /** 夜の雲で光る雷の強さ。動きを減らす設定では 0 にする */
+  readonly lightning: N = uniform(1);
   private readonly camLocal = uniform(new THREE.Vector3());
   private readonly sunLocal = uniform(new THREE.Vector3(1, 0, 0));
   private readonly inv = uniform(new THREE.Matrix4());
@@ -128,6 +130,17 @@ export class Planet {
         col.addAssign(this.shadeGround(q, uv, gx, gy, sun, rd, tg, T).mul(T));
         alpha.assign(1);
       });
+      if (spec.airglow) {
+        // 大気光。薄い層を真横から見る地平線の上だけ、細い緑の線になる
+        const h: N = perp.length().sub(1).mul(kmR).toVar();
+        const under: N = float(spec.airglow).sub(h).toVar();
+        const line: N = select(under.greaterThan(0), under.div(5).add(1).pow(-0.8), under.div(3.2).exp());
+        const dark: N = smoothstep(-0.08, -0.28, perp.normalize().dot(sun));
+        const veil: N = smoothstep(-2, 30, h).mul(line).mul(dark).mul(select(b.lessThan(0), float(1), float(0)))
+          // カメラが層より低いときは、真横から見る線にならない
+          .mul(smoothstep(spec.airglow + 15, spec.airglow + 110, cc.sqrt().sub(1).mul(kmR)));
+        col.addAssign(mix(vec3(0.085, 0.05, 0.02), vec3(0.045, 0.105, 0.05), smoothstep(-6, 6, under)).mul(veil));
+      }
       return vec4(col, alpha);
     });
     mat.fragmentNode = shade();
@@ -309,7 +322,21 @@ export function createEarth(day: THREE.Texture, mask: THREE.Texture, steps: numb
       const cloudLight = sunAt(float(7), mu.add(0.03));
       const cl = cloudLight.mul(smoothstep(-0.04, 0.45, mu).mul(0.85).add(mu.max(0).mul(0.25))).mul(slope).add(skyLight.mul(1.4)).div(PI).mul(0.98);
       // 月明かりでうっすら見える夜の地表と雲
-      const moonlit = mix(albedo.mul(1.2), vec3(0.75), cloud).mul(vec3(0.011, 0.016, 0.026)).mul(night);
+      const moonlit = mix(albedo.mul(1.2), vec3(0.75), cloud).mul(vec3(0.011, 0.016, 0.026)).mul(night).toVar();
+      if (detail) {
+        // 雲の中で光る遠い雷。区画ごとに、決まった間隔で光る
+        const g3 = p.mul(30).toVar();
+        const id = g3.floor().toVar();
+        const rnd = (k: number): N => id.dot(vec3(12.9898 + k, 78.233 - k * 3.1, 37.719 + k * 1.7)).sin().mul(43758.5453).fract();
+        const beat = planet.time.mul(rnd(1).mul(0.16).add(0.16)).add(rnd(2)).toVar();
+        const f = beat.fract().toVar();
+        const again = f.sub(0.045);
+        const pulse = f.mul(-70).exp().add(again.mul(-45).exp().mul(smoothstep(0, 0.004, again)).mul(0.7));
+        const spot = vec3(rnd(3), rnd(4), rnd(5)).mul(0.4).add(0.3);
+        const off = g3.sub(id).sub(spot);
+        const glow = off.dot(off).mul(-38).exp().add(off.dot(off).mul(-260).exp().mul(1.5));
+        moonlit.addAssign(vec3(0.8, 0.98, 1.5).mul(glow).mul(pulse).mul(smoothstep(0.3, 0.34, rnd(6))).mul(raw.mul(1.2).add(cloud.mul(0.5))).mul(night).mul(planet.lightning));
+      }
       // 雲は空気の濃い層より上にあるので、かすみや赤みを受けにくい
       const clear = through.max(0.05).pow(-0.6);
       return mix(ground, cl.mul(clear), cloud.mul(0.96)).add(moonlit);
