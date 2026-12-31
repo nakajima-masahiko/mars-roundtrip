@@ -114,7 +114,8 @@ export class MarsAir {
     this.discPower.value = 60 * smooth(elevation, -0.6, 4) * (1 - dust) ** 5 + 9 * smooth(elevation, -0.6, 0.6) * (1 - dust) ** 5;
     this.density.value = lerp(1 / 46_000, 1 / 210, dust ** 2.2);
 
-    const direct = smooth(elevation, -0.6, 17);
+    // 低い太陽でも、長い影と人物のふちの光が出る強さを残す
+    const direct = Math.max(smooth(elevation, -0.6, 17), 0.42 * smooth(elevation, -0.4, 4));
     this.sun.intensity = 4.1 * direct * (1 - dust * 0.97);
     this.sun.color.setRGB(1, lerp(0.9, 0.87, low), lerp(0.76, 0.82, low));
     this.sun.target.position.copy(focus);
@@ -125,7 +126,7 @@ export class MarsAir {
     // 土の色と重なって赤くなりすぎないように、少し色を抜く
     this.fill.color.setRGB(...mixRGB(amb, [grey, grey, grey], 0.3 + 0.25 * dust));
     this.fill.groundColor.setRGB(0.42 * hor[0], 0.25 * hor[0], 0.14 * hor[0]);
-    this.fill.intensity = 3.6;
+    this.fill.intensity = lerp(3.6, 2.3, low * (1 - dust));
     this.daylight = Math.max(0.04, day * (1 - dust * 0.5));
   }
 

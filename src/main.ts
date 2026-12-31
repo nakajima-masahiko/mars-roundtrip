@@ -3,7 +3,7 @@ import { Assets } from './core/assets';
 import { Engine } from './core/engine';
 import { pickQuality } from './core/quality';
 import { Sound } from './core/sound';
-import type { SceneId } from './core/tour';
+import { DURATION, type SceneId } from './core/tour';
 import { ViewControl } from './core/view';
 import type { SceneContext, TourScene } from './scenes/types';
 import { showFallback, UI } from './ui/ui';
@@ -86,7 +86,19 @@ async function boot(): Promise<void> {
   app.onFrame = (p, day, s, scene) => {
     ui.update(p, day, s, scene);
     sound.update(app.time, app.playing && !app.waiting);
+    if (ui.running && Math.abs(app.time - kept) > 5) keep();
   };
+  // 見ていた場所を覚えておき、次に開いたときに続きから見られるようにする
+  let kept = 0;
+  const keep = () => {
+    if (!ui.running) return;
+    kept = app.time;
+    const worth = kept > 20 && kept < DURATION - 15;
+    memory.set('at', worth ? kept.toFixed(1) : null);
+    memory.set('sound', sound.enabled ? '1' : null);
+  };
+  addEventListener('pagehide', keep);
+  document.addEventListener('visibilitychange', () => document.hidden && keep());
   ui.onQuality((level) => {
     memory.set('quality', level);
     memory.set('resume', String(app.time));
@@ -116,6 +128,8 @@ async function boot(): Promise<void> {
   if (shot) return;
   await app.prepare(app.sceneId);
   ui.ready();
+  const at = Number(memory.get('at') ?? NaN);
+  if (at > 20 && at < DURATION - 15) ui.offerResume(at, memory.get('sound') === '1');
   if (Number.isFinite(resume)) ui.begin(resume);
 }
 

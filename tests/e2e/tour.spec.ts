@@ -51,6 +51,21 @@ for (const [name, times] of SCENES) {
   });
 }
 
+test('途中で開き直すと、続きから見られる', async ({ page }) => {
+  const errors = watch(page);
+  await page.goto(BASE);
+  await page.locator('#start:enabled').click({ timeout: 60_000 });
+  await page.evaluate(() => (window as any).__app.seek(75));
+  await page.waitForFunction(() => localStorage.getItem('mars-at') !== null);
+  await page.reload();
+  await expect(page.locator('#start')).toBeEnabled({ timeout: 60_000 });
+  await expect(page.locator('#resume')).toContainText('地球出発');
+  await page.locator('#resume').click();
+  expect(await page.evaluate(() => (window as any).__app.time)).toBeGreaterThan(74);
+  await expect(page.locator('#now')).toContainText('地球出発');
+  expect(errors).toEqual([]);
+});
+
 test('出発、一時停止、場面の移動、音の切り替えができる', async ({ page }) => {
   const errors = watch(page);
   await page.goto(BASE);

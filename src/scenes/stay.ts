@@ -177,6 +177,7 @@ export class StayScene extends TourScene {
       site.base.dish.rotation.set(-(el + 1.2) * THREE.MathUtils.DEG2RAD, (-92 + 180 + 180) * THREE.MathUtils.DEG2RAD, 0);
       this.stand(site, 0, -39.5, -20.5, -1.6, 0, 0);
       s.cut = 3;
+      site.scene.environmentIntensity = 0.26;
       s.position.set(lerp(-22, -25, u), 0, lerp(-17, -20, u));
       s.position.y = f.at(s.position.x, s.position.z) + 1.9;
       s.target.set(DISH.x, f.at(DISH.x, DISH.z) + 5.2, DISH.z + lerp(1, 0, u));
@@ -204,13 +205,13 @@ export class StayScene extends TourScene {
       // 前半は青い夕日、後半は星が出るまで空を見上げる
       site.air.set(lerp(lerp(5.5, -1.6, ramp(u, 0, 0.55)), -8, ease(ramp(u, 0.5, 1))), 262, 0, new THREE.Vector3(24, 0, 40));
       const night = smooth(u, 0.5, 0.9);
-      site.scene.environmentIntensity = lerp(0.4, 0.07, night);
+      site.scene.environmentIntensity = lerp(0.2, 0.07, night);
       site.sky.brightness.value = night;
       site.base.setGrow(1);
       const x = 21, z = 44;
       this.stand(site, 0, x, z, -1.72, 0.9, 0.12);
-      this.stand(site, 1, x - 0.5, z + 1.5, -1.45, 2.6, 0.1);
-      this.stand(site, 2, x + 0.45, z - 1.15, -1.95, 4.2, 0.14);
+      this.stand(site, 1, x - 1.5, z + 1.75, -1.4, 2.6, 0.1);
+      this.stand(site, 2, x + 0.35, z - 0.95, -1.35, 4.2, 0.14);
       // 一人が、沈む太陽のほうを指さす
       site.crew[1]!.point(smooth(u, 0.18, 0.3) * (1 - smooth(u, 0.55, 0.68)));
       s.cut = 5;

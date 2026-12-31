@@ -137,6 +137,22 @@ export class UI {
     for (const r of document.querySelectorAll<HTMLInputElement>('#quality input')) r.checked = r.value === this.app.engine.quality.level;
   }
 
+  /** 前に見ていた場所から始めるボタンを出す */
+  offerResume(at: number, sound: boolean): void {
+    const b = $('resume');
+    b.querySelector('small')!.textContent = `${locate(at).chapter.title}  ${formatClock(at)}`;
+    b.hidden = false;
+    b.addEventListener('click', () => {
+      if (sound !== this.sound.enabled) this.toggleSound();
+      this.begin(at);
+    }, { once: true });
+  }
+
+  /** 旅が始まっているか */
+  get running(): boolean {
+    return this.started;
+  }
+
   /** 端末でどう動いているかを、設定画面の下に書く */
   private tech(): void {
     const { engine, frameMs } = this.app;
