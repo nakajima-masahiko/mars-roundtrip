@@ -6,13 +6,15 @@ export class Tag {
   readonly sprite: THREE.Sprite;
   private readonly aspect: number;
 
-  constructor(text: string, private height = 0.03, color = '#f4efe9', below = false) {
+  constructor(text: string, private height = 0.03, color = '#f4efe9', place: 'above' | 'below' | 'left' | 'right' = 'above') {
     const w = Math.max(256, text.length * 74 + 40);
     this.aspect = w / 96;
     const mat = new THREE.SpriteNodeMaterial({ map: label(text, { w, h: 96, color, font: '500 60px "Hiragino Sans","Noto Sans JP","Noto Sans CJK JP",sans-serif' }), transparent: true, depthTest: false, depthWrite: false });
     this.sprite = new THREE.Sprite(mat);
     this.sprite.renderOrder = 20;
-    this.sprite.center.set(0.5, below ? 1.5 : -0.5);
+    // 文字の板には左右に少し余白がある
+    const [x, y] = { above: [0.5, -0.35], below: [0.5, 1.4], left: [1.12, 0.35], right: [-0.12, 0.35] }[place] as [number, number];
+    this.sprite.center.set(x, y);
   }
 
   set opacity(v: number) {
@@ -23,7 +25,7 @@ export class Tag {
   update(camera: THREE.PerspectiveCamera): void {
     const d = this.sprite.position.distanceTo(camera.position);
     // 縦長の画面でも読める大きさを保つ
-    const k = this.height * Math.max(1, 0.62 / Math.min(1, camera.aspect));
+    const k = this.height * Math.max(1, 0.42 / Math.min(1, camera.aspect));
     const h = 2 * d * Math.tan((camera.fov * Math.PI) / 360) * k;
     this.sprite.scale.set(h * this.aspect, h, 1);
   }

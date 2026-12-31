@@ -3,7 +3,7 @@ import { MOON } from '../orbit/constants';
 import { curve, ease, lerp, ramp, smooth, track } from '../core/math';
 import { Plume } from '../objects/effects';
 import { environment } from '../objects/env';
-import { createEarth, createMoon, type Planet } from '../objects/planet';
+import { createEarth, groundTrack, createMoon, type Planet } from '../objects/planet';
 import { createFullShip, shipPlumes, type FullShip } from '../objects/fleet';
 import { STAR_TILT, SpaceScene, galaxyTilt } from './space';
 import type { Shot } from './types';
@@ -67,8 +67,8 @@ export class DepartureScene extends SpaceScene {
       this.moon.visible = false;
       const alt = 400_000 + 90_000 * ramp(t, 2, 22) ** 2;
       this.earth.mesh.position.set(0, -R - alt, 0);
-      this.earth.mesh.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.45 - t * 0.012)
-        .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.5, 2.9, 0.35)));
+      // インド洋の雲の上を通る
+      this.earth.mesh.quaternion.copy(groundTrack(70, -2, 50, t * 0.012));
       this.scene.environmentIntensity = 0.75;
       s.far = 4e7;
       s.exposure = 0.95;

@@ -21,7 +21,7 @@ export function rng(seed: number): () => number {
   };
 }
 
-/** 時刻つきの通過点をなめらかに結ぶ（速度も連続する三次補間） */
+/** 時刻つきの通過点をなめらかに結ぶ（速度も連続する三次補間）。両端では止まらず、動きながら始まり、動きながら終わる */
 export function track(keys: readonly (readonly [number, number, number, number])[]) {
   const n = keys.length;
   return (t: number, out = new THREE.Vector3()): THREE.Vector3 => {
@@ -36,8 +36,8 @@ export function track(keys: readonly (readonly [number, number, number, number])
     const u2 = u * u, u3 = u2 * u;
     const r = [0, 0, 0];
     for (let k = 1; k <= 3; k++) {
-      const m0 = p === a ? 0 : ((b[k]! - p[k]!) / (b[0] - p[0])) * h;
-      const m1 = q === b ? 0 : ((q[k]! - a[k]!) / (q[0] - a[0])) * h;
+      const m0 = p === a ? b[k]! - a[k]! : ((b[k]! - p[k]!) / (b[0] - p[0])) * h;
+      const m1 = q === b ? b[k]! - a[k]! : ((q[k]! - a[k]!) / (q[0] - a[0])) * h;
       r[k - 1] = (2 * u3 - 3 * u2 + 1) * a[k]! + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * b[k]! + (u3 - u2) * m1;
     }
     return out.set(r[0]!, r[1]!, r[2]!);

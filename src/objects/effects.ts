@@ -171,9 +171,9 @@ export class EntryGlow {
 
   constructor(radius: number, wake: number, hot: [number, number, number], cool: [number, number, number]) {
     const layers = [
-      { r: 1.1, len: 0.4, gain: 0.5, sharp: 1.5 },
-      { r: 1.3, len: 0.75, gain: 0.26, sharp: 1.2 },
-      { r: 1.62, len: 1.15, gain: 0.13, sharp: 1.0 },
+      { r: 1.1, len: 0.4, gain: 0.4, sharp: 1.5 },
+      { r: 1.3, len: 0.75, gain: 0.36, sharp: 1.2 },
+      { r: 1.62, len: 1.15, gain: 0.24, sharp: 1.0 },
     ];
     layers.forEach((l, i) => {
       const pts: THREE.Vector2[] = [];
@@ -199,7 +199,7 @@ export class EntryGlow {
         const v: N = (cameraPosition as N).sub(positionWorld).normalize();
         const f: N = (normalWorld as N).dot(v).abs();
         // 薄い殻なので、縁ほど厚く光って見える。輪郭そのものはぼかす
-        const facing: N = f.oneMinus().pow(l.sharp).add(i ? 0.12 : 0.42).mul(smoothstep(0, 0.42, f)).mul(1.8);
+        const facing: N = f.oneMinus().pow(l.sharp).mul(0.6).add(i ? 0.3 : 0.5).mul(smoothstep(0, 0.95, f).pow(1.4)).mul(2.1);
         const back: N = p.z.negate().div(L).clamp(0, 1);
         const front: N = smoothstep(-0.2 * radius, 0.75 * radius, p.z);
         const ang: N = p.xy.normalize();
@@ -207,7 +207,7 @@ export class EntryGlow {
         const q: N = vec3(ang.mul(3.2 + i), p.z.div(radius).mul(0.5).add(this.time.mul(5.5 + i)));
         const n: N = mx_noise_float(q).mul(0.6).add(mx_noise_float(q.mul(vec3(3.1, 3.1, 1.7))).mul(0.4));
         // 外側の層は正面では消し、輪に見えないようにする
-        const only: N = i ? smoothstep(0.75 * radius, -0.7 * radius, p.z) : float(1);
+        const only: N = i ? smoothstep(0.2 * radius, -1.7 * radius, p.z) : float(1);
         const streak: N = n.mul(1.5).add(0.62).max(0);
         const body: N = back.oneMinus().pow(1.7).mul(mix(streak, float(1), front.mul(0.75)));
         const c: N = mix(vec3(...cool), vec3(...hot), front.mul(0.85).add(back.oneMinus().pow(5).mul(0.35)).clamp(0, 1));

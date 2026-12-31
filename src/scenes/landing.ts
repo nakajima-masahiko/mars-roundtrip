@@ -123,7 +123,7 @@ export class LandingScene extends SpaceScene {
 
   private descend(t: number, s: Shot): Shot {
     const { site } = this;
-    const h = this.height(t);
+    const h = Math.max(0, this.height(t));
     const rest = restHeight(site);
     const body = site.lander.body;
     const sway = smooth(h, 20, 400);
