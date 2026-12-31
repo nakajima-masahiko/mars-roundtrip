@@ -66,7 +66,6 @@ export class UI {
     const about = $<HTMLDialogElement>('about');
     $('menu').addEventListener('click', () => about.showModal());
     about.addEventListener('click', (e) => e.target === about && about.close());
-    $('retry').addEventListener('click', () => location.reload());
 
     const touch = () => void (this.lastInput = performance.now());
     for (const e of ['pointermove', 'pointerdown', 'keydown']) addEventListener(e, touch, { passive: true });
@@ -236,13 +235,30 @@ export class UI {
   }
 
   fail(message: string): void {
-    $('fallback').hidden = false;
-    if (message) $('reason').textContent = message;
+    showFallback(message);
   }
 }
 
+const STILLS = [
+  '2035年6月、日本列島の夜明けの上空', '地球出発', '往路の航行。窓の外は天の川', '火星到着。マリネリス峡谷',
+  'アルカディア平原に着陸', '最後の夕暮れ。火星の夕日は青い', '火星出発', '2038年2月、地球の海へ',
+];
+
+/** 3Dを表示できないときは、静止画で旅をたどれるようにする */
 export function showFallback(message: string): void {
-  $('fallback').hidden = false;
-  $('reason').textContent = message;
-  $('retry').addEventListener('click', () => location.reload());
+  const box = $('fallback');
+  if (!box.hidden) return;
+  box.hidden = false;
+  if (message) $('reason').textContent = message;
+  $('retry').onclick = () => location.reload();
+  $('stills').replaceChildren(...STILLS.map((text, i) => {
+    const f = document.createElement('figure'), img = document.createElement('img'), c = document.createElement('figcaption');
+    img.src = `./stills/${i + 1}.jpg`;
+    img.alt = '';
+    img.width = 960;
+    img.height = 540;
+    c.textContent = text;
+    f.append(img, c);
+    return f;
+  }));
 }

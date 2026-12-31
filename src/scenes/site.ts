@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { breathe } from '../core/math';
 import { uniform, vec3, vec4 } from 'three/tsl';
 import { createAstronaut, createBase, createRover, type Astronaut, type Base, type Rover } from '../objects/base';
 import { Particles, type Plume } from '../objects/effects';
@@ -59,7 +60,11 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
   // 空の球より手前に描き、昼は見えなくする
   sky.group.traverse((o) => { o.renderOrder = o.renderOrder === -30 ? -4 : -3; });
   (sky.group.children[0] as THREE.Mesh).visible = false;
+  const ground = await createGround(field, quality);
+  const rocks = await createRocks(field, quality.density);
+  await breathe();
   const base = createBase(field);
+  await breathe();
   const rover = createRover();
   const crew = [createAstronaut(true), createAstronaut(false), createAstronaut(true)];
 
@@ -73,7 +78,7 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
   const padY = field.at(PAD.x, PAD.z) + 0.23;
   const n = (x: number) => Math.round(x * quality.density);
   const blast = new Particles({
-    count: n(420), seed: 5, color: [0.52, 0.3, 0.17], opacity: 0.5,
+    count: n(420), seed: 5, color: [0.52, 0.3, 0.17], opacity: 0.5, ground: padY - 0.3,
     motion: (r: any, time: any) => {
       const life = time.mul(0.34).add(r.x).fract();
       const a = r.y.mul(Math.PI * 2);
@@ -87,7 +92,7 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
     },
   });
   const storm = new Particles({
-    count: n(420), seed: 6, color: [0.24, 0.125, 0.06], opacity: 0.4,
+    count: n(420), seed: 6, color: [0.24, 0.125, 0.06], opacity: 0.4, ground: 0,
     motion: (r: any, time: any) => {
       const x = r.x.mul(260).add(time.mul(r.w.mul(16).add(24))).mod(260).sub(130);
       const z = r.y.mul(150).sub(75);
@@ -117,7 +122,7 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
     },
   });
 
-  scene.add(sky.group, createGround(field, quality), createRocks(field, quality.density), base.group, rover.group, body, blast.mesh, storm.mesh, trail.mesh, ...crew.map((c) => c.group));
+  scene.add(sky.group, ground, rocks, base.group, rover.group, body, blast.mesh, storm.mesh, trail.mesh, ...crew.map((c) => c.group));
   scene.environment = environment(renderer, {
     sun: new THREE.Vector3(0, 1, 0), sunPower: 0, space: [0.5, 0.35, 0.23], planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.02, planetColor: [0.24, 0.13, 0.07],
   });

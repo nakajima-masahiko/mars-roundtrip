@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { curve, smooth, track } from '../core/math';
+import { curve, lerp, smooth, track } from '../core/math';
 import { environment } from '../objects/env';
 import { createFullShip, type FullShip } from '../objects/fleet';
-import { createEarth, type Planet } from '../objects/planet';
+import { createEarth, groundTrack, type Planet } from '../objects/planet';
 import { SpaceScene } from './space';
 import type { Shot } from './types';
 
@@ -18,7 +18,7 @@ export class OrbitScene extends SpaceScene {
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
     const [day, mask] = await Promise.all([assets.texture('earth_day'), assets.texture('earth_mask'), this.loadSky()]);
-    this.earth = createEarth(day, mask, quality.atmosphereSteps);
+    this.earth = createEarth(day, mask, quality.atmosphereSteps, quality.level !== 'low');
     this.earth.mesh.scale.setScalar(R);
     this.earth.mesh.position.set(0, -R - ALT, 0);
     this.planets = [this.earth];
@@ -32,7 +32,7 @@ export class OrbitScene extends SpaceScene {
 
   /** 太陽の高さ（度）。高度400 kmでは約-20度で地平線から昇る */
   private readonly elevation = curve([[0, -27], [9, -20.6], [17, -14], [30, 14], [44, 34], [60, 50]]);
-  private readonly camA = track([[0, -16, 10, -150], [17, 30, 24, -122]]);
+  private readonly camA = track([[0, -26, 72, -150], [9, -6, 50, -152], [17, 30, 26, -122]]);
   private readonly camB = track([[17, 74, 20, -92], [30, 88, 26, 26]]);
   private readonly camC = track([[30, 17, 48, 60], [43, 47, 20, 64]]);
   private readonly camD = track([[43, -60, 34, 116], [60, -150, 66, 176]]);
@@ -45,14 +45,12 @@ export class OrbitScene extends SpaceScene {
     const warm = 1 - smooth(e / DEG, -19, -13);
     this.sun.intensity = 3.6 * lit;
     this.sun.color.setRGB(1, 0.95 - 0.33 * warm, 0.88 - 0.58 * warm);
-    this.scene.environmentIntensity = 0.03 + 0.95 * smooth(e / DEG, -14, 22);
+    this.scene.environmentIntensity = 0.075 + 0.9 * smooth(e / DEG, -14, 22);
     this.sky.brightness.value = 1 - 0.75 * smooth(e / DEG, -18, 0);
 
     // 軌道運動に合わせて足元の地球が流れる
-    const spin = 0.35 + (t / 60) * 1.05;
-    this.earth.mesh.quaternion
-      .setFromAxisAngle(new THREE.Vector3(1, 0, 0), -spin)
-      .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.5, 2.9, 0.35)));
+    // 東シナ海から日本列島を越え、朝の太平洋へ
+    this.earth.mesh.quaternion.copy(groundTrack(124, 26, 52, (t / 60) * 1.0));
     this.earth.time.value = t;
     this.ship.setTime(t);
 
@@ -64,7 +62,7 @@ export class OrbitScene extends SpaceScene {
     if (t < 17) {
       s.cut = 0;
       this.camA(t, s.position);
-      s.target.set(0, 6, 10);
+      s.target.set(0, lerp(-6, 4, smooth(t, 3, 17)), 10);
       s.fov = 42;
     } else if (t < 30) {
       s.cut = 1;

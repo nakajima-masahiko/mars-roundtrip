@@ -23,7 +23,7 @@ export function shipPlumes(length = 130): { group: THREE.Group; list: Plume[] } 
   const list: Plume[] = [];
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + Math.PI / 2;
-    const p = new Plume({ r0: 2.7, r1: 15, length, core: [0.9, 1.05, 1.5], edge: [0.28, 0.3, 0.85] });
+    const p = new Plume({ r0: 2.7, r1: 11, length, core: [0.85, 1.05, 1.6], edge: [0.13, 0.16, 0.6] });
     p.group.position.set(Math.cos(a) * 3.9, Math.sin(a) * 3.9, -58.2);
     group.add(p.group);
     list.push(p);

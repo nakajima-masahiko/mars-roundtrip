@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { rng } from '../core/math';
-import { Kit, latheGeo } from './kit';
+import { Kit, latheGeo, type MatName } from './kit';
 import { label } from './surfaces';
 
 export interface Lander {
@@ -168,4 +168,45 @@ export function createParachutes(): { group: THREE.Group; open: (k: number, t: n
   };
   open(1, 0);
   return { group, open };
+}
+
+/** 迎えの船。全長約95 m、前は +z、喫水線が y=0 */
+export function createRecoveryShip(): THREE.Group {
+  const k = new Kit();
+  const hull = (y0: number, y1: number, w0: number, w1: number, mat: MatName) => {
+    // 上から見て船首がとがった形を、上下2つの大きさで結ぶ
+    const outline = (w: number, s: number) => [[-w, -46], [-w, 18], [-w * 0.72, 34], [0, 49 * s], [w * 0.72, 34], [w, 18], [w, -46]] as const;
+    const a = outline(w0, 0.95), b = outline(w1, 1.04);
+    const pos: number[] = [], uv: number[] = [];
+    const push = (x: number, y: number, z: number) => { pos.push(x, y, z); uv.push(z / 8, y / 8); };
+    for (let i = 0; i < a.length; i++) {
+      const j = (i + 1) % a.length;
+      const [p, q, r, s] = [a[i]!, a[j]!, b[i]!, b[j]!];
+      for (const [v, y] of [[p, y0], [r, y1], [q, y0], [q, y0], [r, y1], [s, y1]] as const) push(v[0], y, v[1]);
+    }
+    for (let i = 1; i < b.length - 1; i++) for (const v of [b[0]!, b[i + 1]!, b[i]!]) push(v[0], y1, v[1]);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.computeVertexNormals();
+    k.add(mat, g);
+  };
+  hull(-3, 1.2, 6.6, 7.2, 'dark');
+  hull(1.2, 6.2, 7.2, 8.4, 'white');
+  hull(6.2, 6.5, 8.4, 8.4, 'accent');
+  k.box('white', 13, 5, 26, { at: [0, 9, 6] });
+  k.box('white', 11, 4, 18, { at: [0, 13.4, 8] });
+  k.box('dark', 12.2, 1.5, 7.5, { at: [0, 17, 13.5] });
+  k.box('white', 12.6, 0.7, 9, { at: [0, 18.1, 13] });
+  k.box('accent', 4.4, 6, 5, { at: [0, 17.5, -1] });
+  k.rod('white', [0, 18, 8], [0, 31, 8], 0.35, 8);
+  k.rod('white', [-4, 26, 8], [4, 26, 8], 0.15);
+  k.add('white', new THREE.SphereGeometry(1.8, 20, 14), { at: [3.6, 20.4, 5] });
+  k.add('lamp', new THREE.SphereGeometry(0.4, 8, 6), { at: [0, 31.2, 8] });
+  for (let i = 0; i < 9; i++) for (const s of [-1, 1]) k.box('window', 0.1, 0.9, 1.3, { at: [s * 6.52, 9.6, -4.5 + i * 2.6] });
+  // 後ろの広い甲板とクレーン
+  k.box('hullDark', 15, 0.3, 32, { at: [0, 6.6, -28] });
+  for (const s of [-1, 1]) k.rod('accent', [s * 6, 6.5, -44], [s * 5, 19, -46], 0.6, 8);
+  k.rod('accent', [-5, 19, -46], [5, 19, -46], 0.6, 8);
+  return k.build(false);
 }

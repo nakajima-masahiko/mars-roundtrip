@@ -5,10 +5,12 @@ import { Plume } from '../objects/effects';
 import { environment } from '../objects/env';
 import { createEarth, createMoon, type Planet } from '../objects/planet';
 import { createFullShip, shipPlumes, type FullShip } from '../objects/fleet';
-import { SpaceScene } from './space';
+import { STAR_TILT, SpaceScene, galaxyTilt } from './space';
 import type { Shot } from './types';
 
 const R = 6_371_000;
+
+const GALAXY = galaxyTilt(new THREE.Vector3(0.75, -0.2, -1), new THREE.Vector3(-0.8, 1, 0));
 
 /** 場面2: 地球出発。点火と、遠ざかる地球と月 */
 export class DepartureScene extends SpaceScene {
@@ -21,7 +23,7 @@ export class DepartureScene extends SpaceScene {
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
     const [day, mask, moon] = await Promise.all([assets.texture('earth_day'), assets.texture('earth_mask'), assets.texture('moon'), this.loadSky()]);
-    this.earth = createEarth(day, mask, quality.atmosphereSteps);
+    this.earth = createEarth(day, mask, quality.atmosphereSteps, quality.level !== 'low');
     this.earth.mesh.scale.setScalar(R);
     this.planets = [this.earth];
     this.moon = createMoon(moon);
@@ -47,12 +49,13 @@ export class DepartureScene extends SpaceScene {
     const burn = smooth(t, 1.6, 2.6) * (1 - smooth(t, 20.5, 21.8));
     const flicker = 1 + 0.05 * Math.sin(t * 47) + 0.04 * Math.sin(t * 31.3);
     for (const p of this.plumes.list) {
-      p.power.value = burn * flicker * (t < 11 ? 0.2 : 0.55);
+      p.power.value = burn * flicker * (t < 11 ? 0.17 : 0.55);
       p.time.value = t;
     }
     this.plumes.group.visible = burn > 0.001;
-    this.glow.intensity = burn * 2600 * flicker;
+    this.glow.intensity = burn * (t < 11 ? 700 : 2400) * flicker;
     this.ship.setTime(60 + t);
+    this.sky.setOrientation(t < 22 ? STAR_TILT : GALAXY);
     this.sky.brightness.value = t < 22 ? 0.25 : 0.8;
     s.near = 1;
     s.bloom = 0.42;

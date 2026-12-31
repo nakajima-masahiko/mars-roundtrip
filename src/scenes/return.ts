@@ -5,7 +5,7 @@ import { environment } from '../objects/env';
 import { EarthSea, waveHeight, waveNormal } from '../objects/ocean';
 import { createEarth, type Planet } from '../objects/planet';
 import { NOSE_Z, createShip, type Ship } from '../objects/ship';
-import { createCapsule, createParachutes } from '../objects/vehicles';
+import { createCapsule, createParachutes, createRecoveryShip } from '../objects/vehicles';
 import { vec3 } from 'three/tsl';
 import { STAR_TILT, SpaceScene, galaxyTilt } from './space';
 import type { Shot } from './types';
@@ -30,18 +30,19 @@ export class ReturnScene extends SpaceScene {
   private seaCapsule!: THREE.Group;
   private chutes!: ReturnType<typeof createParachutes>;
   private splash!: Particles;
+  private recovery!: THREE.Group;
   private readonly seaSun = new THREE.DirectionalLight(0xffc890, 3.2);
   private atSea = false;
 
   async load(): Promise<void> {
     const { assets, quality, renderer } = this.ctx;
     const [day, mask] = await Promise.all([assets.texture('earth_day'), assets.texture('earth_mask'), this.loadSky()]);
-    this.earth = createEarth(day, mask, quality.atmosphereSteps);
+    this.earth = createEarth(day, mask, quality.atmosphereSteps, quality.level !== 'low');
     this.earth.mesh.scale.setScalar(R);
     this.planets = [this.earth];
     this.ship = createShip();
     this.capsule = createCapsule();
-    this.glow = new EntryGlow(2.6, 40, [4.2, 3.0, 2.2], [1.7, 0.55, 0.2]);
+    this.glow = new EntryGlow(2.6, 40, [4.2, 2.6, 1.7], [1.9, 0.52, 0.16]);
     this.capsule.add(this.glow.group, this.entryLight);
     this.entryLight.position.set(0, 0, 4);
     this.scene.add(this.earth.mesh, this.ship.group, this.capsule);
@@ -56,6 +57,7 @@ export class ReturnScene extends SpaceScene {
     c.rotation.x = Math.PI / 2;
     this.seaCapsule.add(c);
     this.chutes = createParachutes();
+    this.recovery = createRecoveryShip();
     this.splash = new Particles({
       count: Math.round(1100 * quality.density), seed: 21, color: [0.92, 0.86, 0.82], opacity: 0.42,
       motion: (r: any, time: any) => {
@@ -74,7 +76,7 @@ export class ReturnScene extends SpaceScene {
     s.shadow.mapSize.setScalar(1024);
     Object.assign(s.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 200 });
     s.shadow.normalBias = 0.03;
-    this.surface.add(this.sea.group, this.seaCapsule, this.chutes.group, this.splash.mesh, s, s.target);
+    this.surface.add(this.sea.group, this.seaCapsule, this.chutes.group, this.splash.mesh, this.recovery, s, s.target);
     this.surface.environment = environment(renderer, {
       sun: new THREE.Vector3(-0.5, 0.2, 0.85), sunPower: 0, space: [0.36, 0.42, 0.55], sunColor: [1, 0.6, 0.35], planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.02, planetColor: [0.05, 0.09, 0.12],
     });
@@ -212,6 +214,12 @@ export class ReturnScene extends SpaceScene {
 
     sea.foam.value = down ? 0 : Math.exp(-(t - SPLASH) * 0.16);
     sea.foamRadius.value = 2.5 + 5.5 * (1 - Math.exp(-Math.max(0, t - SPLASH) * 0.7));
+
+    // 迎えの船が沖から近づく
+    const k = ramp(t, 60, 90);
+    this.recovery.visible = t > 62;
+    this.recovery.position.set(lerp(-330, -215, k), 0.6 * Math.sin(t * 0.7), lerp(560, 330, k));
+    this.recovery.rotation.set(0.012 * Math.sin(t * 0.62), Math.PI + 0.25, 0.02 * Math.sin(t * 0.5));
 
     this.seaSun.target.position.copy(c.position);
     this.seaSun.position.copy(c.position).addScaledVector(dir, 90);

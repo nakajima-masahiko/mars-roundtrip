@@ -293,12 +293,19 @@ export function createEarth(day: THREE.Texture, mask: THREE.Texture, steps: numb
 
       // 夜の街明かり
       const night = smoothstep(0.02, -0.14, mu);
-      const lamp = m0.r.mul(m0.r).mul(2.2).add(m0.r.mul(0.12));
-      ground.addAssign(vec3(1, 0.62, 0.3).mul(lamp).mul(night).mul(cloud.mul(0.85).oneMinus()));
+      const lamp = m0.r.mul(m0.r).mul(2.2).add(m0.r.sub(0.05).max(0).mul(0.14)).mul(water.mul(0.8).oneMinus()).toVar();
+      if (detail) {
+        // 近くでは、街の光を細かな粒に分ける
+        const s = mx_noise_float(p.mul(5200)).mul(0.6).add(mx_noise_float(p.mul(1900)).mul(0.6));
+        lamp.mulAssign(mix(float(1), smoothstep(-0.25, 0.7, s).mul(3.6).add(0.12), smoothstep(0.6, 0.12, dist)));
+      }
+      ground.addAssign(vec3(1.25, 0.78, 0.4).mul(lamp).mul(night).mul(cloud.mul(0.85).oneMinus()));
 
       const cloudLight = sunAt(float(7), mu.add(0.03));
       const cl = cloudLight.mul(smoothstep(-0.04, 0.45, mu).mul(0.85).add(mu.max(0).mul(0.25))).mul(slope).add(skyLight.mul(1.4)).div(PI).mul(0.98);
-      return mix(ground, cl, cloud.mul(0.96));
+      // 月明かりでうっすら見える夜の地表と雲
+      const moonlit = mix(albedo.mul(1.2), vec3(0.75), cloud).mul(vec3(0.011, 0.016, 0.026)).mul(night);
+      return mix(ground, cl, cloud.mul(0.96)).add(moonlit);
     },
   });
   return planet;
@@ -345,10 +352,10 @@ export function createMars(maps: MarsMaps, steps: number): Planet {
         // 色の濃淡を少し強める
         col.assign(mix(vec3(0.33, 0.19, 0.115), col, 1.3).max(0.01));
       }
-      slope.addAssign(rough);
+      slope.addAssign(normal ? rough : rough.mul(0.3));
       const n1 = r1.z;
       const n2 = r2.z;
-      col.mulAssign(n1.mul(0.1).add(n2.mul(0.08)).mul(near).add(1));
+      col.mulAssign(n1.mul(0.1).add(n2.mul(0.08)).mul(near).mul(normal ? 1 : 0.55).add(1));
 
       const [e, n] = eastNorth(p);
       const mu = sun.dot(p).toVar();
@@ -367,4 +374,19 @@ export function createMars(maps: MarsMaps, steps: number): Planet {
 export function createMoon(map: THREE.Texture): THREE.Mesh {
   const mat = new THREE.MeshStandardNodeMaterial({ map, roughness: 1, metalness: 0 });
   return new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), mat);
+}
+
+/**
+ * 足元（+y）に lon, lat の地点、前方（+z）に heading（北から東回りの度）の方向が来る惑星の向き。
+ * ahead ラジアンだけ前へ進んだ状態にもできる。
+ */
+export function groundTrack(lon: number, lat: number, heading: number, ahead = 0): THREE.Quaternion {
+  const d = THREE.MathUtils.DEG2RAD;
+  const lo = lon * d, la = lat * d, h = heading * d;
+  const up = new THREE.Vector3(Math.cos(la) * Math.cos(lo), Math.sin(la), -Math.cos(la) * Math.sin(lo));
+  const east = new THREE.Vector3(-Math.sin(lo), 0, -Math.cos(lo));
+  const north = new THREE.Vector3().crossVectors(up, east);
+  const f = north.multiplyScalar(Math.cos(h)).addScaledVector(east, Math.sin(h));
+  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(up, f), up, f)).invert();
+  return q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -ahead));
 }

@@ -107,6 +107,8 @@ export interface DustSpec {
   /** 粒子の位置（m）、大きさ、濃さを、番号ごとの乱数と時刻から決める */
   motion: (rand: N, time: N) => { position: N; size: N; alpha: N };
   additive?: boolean;
+  /** 地面の高さ。粒子と地面が交わる線が見えないように、近くで薄くする */
+  ground?: number;
   /** 太陽の側を明るくする強さ */
   light?: N;
 }
@@ -135,9 +137,11 @@ export class Particles {
     const alpha: N = varying(float(0), 'vPartAlpha');
     const seed: N = varying(a.xy, 'vPartSeed');
     const corner: N = varying((positionGeometry as N).xy, 'vPartCorner');
+    const lift: N = varying(float(1), 'vPartLift');
     mat.vertexNode = Fn(() => {
       const m = s.motion(a, this.time);
       alpha.assign(m.alpha);
+      if (s.ground !== undefined) lift.assign(m.position.y.sub(s.ground).div(m.size).add((positionGeometry as N).y));
       const v: N = (cameraViewMatrix as N).mul(vec4(m.position, 1)).toVar();
       // カメラの目前にある粒子は消して、画面が埋まるのを防ぐ
       alpha.mulAssign(smoothstep(m.size.mul(0.4), m.size.mul(1.6), v.z.negate()));
@@ -148,7 +152,7 @@ export class Particles {
       const d: N = corner.length();
       const n: N = mx_noise_float(vec3(corner.mul(1.7).add(seed.mul(40)), seed.x.mul(9))).mul(0.5).add(mx_noise_float(vec3(corner.mul(4).add(seed.mul(70)), 0)).mul(0.25));
       const shape: N = smoothstep(1, 0.05, d.add(n.mul(0.55)));
-      const o: N = shape.mul(alpha).mul(s.opacity).mul(this.gain).clamp(0, 1);
+      const o: N = shape.mul(s.ground === undefined ? float(1) : smoothstep(0, 0.7, lift)).mul(alpha).mul(s.opacity).mul(this.gain).clamp(0, 1);
       const shade: N = n.mul(0.35).add(1).add(corner.y.mul(0.18));
       const c: N = vec3(...s.color).mul(shade).mul(s.light ?? 1);
       return s.additive ? vec4(c.mul(o), 1) : vec4(c, o);
@@ -195,17 +199,19 @@ export class EntryGlow {
         const v: N = (cameraPosition as N).sub(positionWorld).normalize();
         const f: N = (normalWorld as N).dot(v).abs();
         // 薄い殻なので、縁ほど厚く光って見える。輪郭そのものはぼかす
-        const facing: N = f.oneMinus().pow(l.sharp).add(0.12).mul(smoothstep(0, 0.42, f)).mul(1.8);
+        const facing: N = f.oneMinus().pow(l.sharp).add(i ? 0.12 : 0.42).mul(smoothstep(0, 0.42, f)).mul(1.8);
         const back: N = p.z.negate().div(L).clamp(0, 1);
         const front: N = smoothstep(-0.2 * radius, 0.75 * radius, p.z);
         const ang: N = p.xy.normalize();
         // 前から後ろへ流れる筋
         const q: N = vec3(ang.mul(3.2 + i), p.z.div(radius).mul(0.5).add(this.time.mul(5.5 + i)));
         const n: N = mx_noise_float(q).mul(0.6).add(mx_noise_float(q.mul(vec3(3.1, 3.1, 1.7))).mul(0.4));
+        // 外側の層は正面では消し、輪に見えないようにする
+        const only: N = i ? smoothstep(0.75 * radius, -0.7 * radius, p.z) : float(1);
         const streak: N = n.mul(1.5).add(0.62).max(0);
         const body: N = back.oneMinus().pow(1.7).mul(mix(streak, float(1), front.mul(0.75)));
         const c: N = mix(vec3(...cool), vec3(...hot), front.mul(0.85).add(back.oneMinus().pow(5).mul(0.35)).clamp(0, 1));
-        return vec4(c.mul(body).mul(facing).mul(front.mul(0.35).add(0.75)).mul(l.gain).mul(this.power), 1);
+        return vec4(c.mul(body).mul(facing).mul(front.mul(0.35).add(0.75)).mul(l.gain).mul(only).mul(this.power), 1);
       })();
       const m = new THREE.Mesh(g, mat);
       m.renderOrder = 7 + i;

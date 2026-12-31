@@ -120,7 +120,10 @@ export class MarsAir {
     this.sun.target.position.copy(focus);
     this.sun.position.copy(focus).addScaledVector(d, 420);
     this.sun.target.updateMatrixWorld();
-    this.fill.color.setRGB(lerp(zen[0], hor[0], 0.55), lerp(zen[1], hor[1], 0.55), lerp(zen[2], hor[2], 0.55));
+    const amb = mixRGB(zen, hor, 0.55);
+    const grey = amb[0] * 0.3 + amb[1] * 0.59 + amb[2] * 0.11;
+    // 土の色と重なって赤くなりすぎないように、少し色を抜く
+    this.fill.color.setRGB(...mixRGB(amb, [grey, grey, grey], 0.3 + 0.25 * dust));
     this.fill.groundColor.setRGB(0.42 * hor[0], 0.25 * hor[0], 0.14 * hor[0]);
     this.fill.intensity = 3.6;
     this.daylight = Math.max(0.04, day * (1 - dust * 0.5));

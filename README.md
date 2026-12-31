@@ -14,6 +14,7 @@ Node.js 22 以上が必要です。
 npm ci
 npm run dev      # 開発用に開く
 npm test         # 軌道計算とツアー構成の検証
+npm run e2e      # 全場面と操作を実際のブラウザで確認（先に npm run build と npx playwright install chromium）
 npm run build    # 型の検査、公開用ファイルの作成、転送量の上限の検査
 ```
 
