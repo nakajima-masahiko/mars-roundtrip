@@ -3,7 +3,7 @@ import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
 import { EntryGlow, Particles } from '../objects/effects';
 import { environment } from '../objects/env';
 import { EarthSea, waveHeight, waveNormal } from '../objects/ocean';
-import { createEarth, type Planet } from '../objects/planet';
+import { createEarth, groundTrack, type Planet } from '../objects/planet';
 import { NOSE_Z, createShip, type Ship } from '../objects/ship';
 import { createCapsule, createParachutes, createRecoveryShip, createTender } from '../objects/vehicles';
 import { vec3 } from 'three/tsl';
@@ -20,6 +20,7 @@ const GALAXY = galaxyTilt(new THREE.Vector3(0.6, -0.1, 1), new THREE.Vector3(-0.
 /** 場面8: 復路と帰還。近づく地球、突入、パラシュート、着水 */
 export class ReturnScene extends SpaceScene {
   private earth!: Planet;
+  private drift = 0;
   private ship!: Ship;
   private capsule!: THREE.Group;
   private glow!: EntryGlow;
@@ -155,7 +156,6 @@ export class ReturnScene extends SpaceScene {
       const u = t - 22;
       const gap = 0.35 * u + 0.12 * u * u;
       mesh.position.set(-600_000, -R - 500_000, -4_300_000);
-      mesh.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.7 - t * 0.004).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.4, 2.0, 0.3)));
       this.setSun(new THREE.Vector3(0.75, 0.42, 0.42), new THREE.Vector3(0, 0, 30));
       this.ship.group.position.set(0, 0, 0);
       this.capsule.position.set(0, 0, NOSE_Z + 3.2 + gap);
@@ -163,6 +163,7 @@ export class ReturnScene extends SpaceScene {
       this.scene.environmentIntensity = 0.6;
       this.sky.brightness.value = 0.4;
       s.cut = 1;
+      this.drift = -0.35 + (t - 28) * 0.004;
       this.camB(t, s.position);
       s.target.set(0, 0, NOSE_Z + 2 + gap * 0.75);
       s.fov = 50;
@@ -286,6 +287,12 @@ export class ReturnScene extends SpaceScene {
   }
 
   override beforeRender(camera: THREE.PerspectiveCamera): void {
+    if (this.shot.cut === 1) {
+      // カプセルの下に日本列島が見える向き。上が北。縦長の画面では、見える範囲に合わせて手前へずらす
+      const tall = smooth(1.5 - camera.aspect, 0, 0.8);
+      this.earth.mesh.quaternion.copy(groundTrack(lerp(136.5, 139.5, tall), lerp(37, 45, tall), 180, this.drift));
+      this.earth.mesh.updateMatrixWorld();
+    }
     if (this.atSea) this.sea.follow(camera);
     else super.beforeRender(camera);
   }
