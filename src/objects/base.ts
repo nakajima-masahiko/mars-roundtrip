@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, normalView, normalWorld, positionLocal, positionViewDirection, uniform, vec3, vec4, mx_noise_float } from 'three/tsl';
+import { Fn, attribute, mix, normalView, normalWorld, positionLocal, positionViewDirection, uniform, vec3, vec4, mx_noise_float } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng } from '../core/math';
 import { Kit, boxGeo, latheGeo, tubeGeo } from './kit';
 import type { HeightField } from './terrain';
@@ -12,6 +13,7 @@ const UP = -Math.PI / 2;
 
 /** 温室の中心と長さ */
 export const GREENHOUSE = { x: -30, z: 17, length: 26, r: 4.4 } as const;
+export const RIG = { x: 58, z: 52, yaw: 0.4 } as const;
 export const DISH = { x: -46, z: -26 } as const;
 
 export interface Base {
@@ -19,6 +21,8 @@ export interface Base {
   dish: THREE.Group;
   /** 温室の明かりの強さ */
   setGrow(k: number): void;
+  /** 氷を掘る軸の動き。t は秒 */
+  setDrill(t: number): void;
 }
 
 /** 断面が半円のかまぼこ形。x方向に伸びる */
@@ -312,19 +316,100 @@ export function createBase(field: HeightField): Base {
     k.box('window', 0.7, 0.4, 0.05, { at: [-0.8, 2.2, 8.02] });
   });
 
-  // 氷を掘る櫓
-  put(58, 52, 0.4, () => {
-    for (const [a, b] of [[-1.7, -1.7], [1.7, -1.7], [1.7, 1.7], [-1.7, 1.7]] as const) k.rod('accent', [a, -0.3, b], [a * 0.28, 8.8, b * 0.28], 0.09, 8);
-    for (const h of [2.2, 4.4, 6.6]) {
-      const s = 1.7 * (1 - (h / 8.8) * 0.72);
-      const c = [[-s, -s], [s, -s], [s, s], [-s, s]] as const;
-      for (let i = 0; i < 4; i++) k.rod('accent', [c[i]![0], h, c[i]![1]], [c[(i + 1) % 4]![0], h, c[(i + 1) % 4]![1]], 0.05);
+  // 氷を掘る櫓。掘る軸と、切り出した氷は別に作る
+  const R = RIG;
+  put(R.x, R.z, R.yaw, () => {
+    const top = 8.8, leg = (h: number) => 1.7 * (1 - (h / top) * 0.72);
+    const corner = (h: number, i: number): [number, number, number] => {
+      const s = leg(h), q = [[-s, -s], [s, -s], [s, s], [-s, s]] as const;
+      return [q[i % 4]![0], h, q[i % 4]![1]];
+    };
+    const floors = [1.5, 3.3, 4.9, 6.3, 7.5, top];
+    for (let i = 0; i < 4; i++) {
+      k.rod('accent', corner(-0.3, i), corner(top, i), 0.085, 8);
+      k.add('hullDark', tubeGeo(0.34, 0.34, 0.12, 14), { at: corner(0.06, i), rot: [UP, 0, 0] });
+      floors.forEach((h, j) => {
+        k.rod('accent', corner(h, i), corner(h, i + 1), 0.045);
+        if (j) {
+          k.rod('accent', corner(floors[j - 1]!, i), corner(h, i + 1), 0.028, 5);
+          k.rod('accent', corner(floors[j - 1]!, i + 1), corner(h, i), 0.028, 5);
+        }
+      });
     }
-    k.rod('metal', [0, -0.3, 0], [0, 8.9, 0], 0.12, 12);
-    k.box('hullDark', 1, 1.1, 1, { at: [0, 5.2, 0] });
-    k.box('white', 2.6, 1.7, 1.9, { at: [3.6, 0.95, 0] });
-    k.box('silver', 1.7, 1.1, 1.4, { at: [3.4, 0.6, 3.2] });
+    // 滑車、巻き上げ機、口元の台
+    k.box('hullDark', 1.2, 0.35, 1.2, { at: [0, top + 0.1, 0] });
+    k.add('metal', tubeGeo(0.32, 0.32, 0.16, 20), { at: [0, top + 0.45, -0.08] });
+    for (const e of [-0.42, 0.42]) k.rod('metal', [e, 0.3, 0], [e, top, 0], 0.05, 8);
+    k.box('hullDark', 1.9, 0.3, 1.9, { at: [0, 0.18, 0] });
+    k.add('silver', tubeGeo(0.42, 0.34, 0.5, 20), { at: [0, 0.55, 0], rot: [UP, 0, 0] });
+    k.add('metal', tubeGeo(0.3, 0.3, 0.9, 20), { at: [-1.5, 0.75, 0.45] });
+    k.rod('metal', [-1.5, 1.05, 0.9], [-0.05, top + 0.7, 0], 0.014, 4);
+    // 発電と制御の箱、ホース
+    k.box('white', 2.6, 1.7, 1.9, { at: [3.9, 0.95, -0.6] });
+    k.box('hullDark', 2.0, 0.24, 1.3, { at: [3.9, 1.9, -0.6] });
+    k.box('window', 0.6, 0.36, 0.04, { at: [3.3, 1.3, 0.37] });
+    k.box('hullDark', 0.9, 1.0, 0.05, { at: [4.4, 0.9, 0.36] });
+    for (const [z0, dip] of [[-0.9, 0.1], [-0.55, 0.0], [-0.2, 0.16]] as const) {
+      const pts = Array.from({ length: 11 }, (_, i) => {
+        const u = i / 10;
+        return [2.6 - u * 2.3, 0.62 - Math.sin(u * Math.PI) * (0.42 - dip) + u * 0.1, z0 * (1 - u) + Math.sin(u * 7) * 0.08] as [number, number, number];
+      });
+      for (let i = 0; i < 10; i++) k.rod('rubber', pts[i]!, pts[i + 1]!, 0.055, 7);
+    }
+    // 氷を載せるそり
+    k.box('metal', 3.4, 0.1, 1.7, { at: [2.6, 0.42, 3.1] });
+    for (const z of [2.4, 3.8]) {
+      k.box('hullDark', 3.9, 0.1, 0.16, { at: [2.6, 0.08, z] });
+      for (const x of [1.2, 2.6, 4.0]) k.rod('metal', [x, 0.08, z], [x, 0.42, z], 0.045);
+      k.rod('accent', [0.95, 0.85, z + (z > 3 ? 0.12 : -0.12)], [4.25, 0.85, z + (z > 3 ? 0.12 : -0.12)], 0.035);
+    }
+    for (const [x, z] of [[1.0, 1.0], [-2.3, 2.4]] as const) {
+      k.rod('metal', [x, -0.2, z], [x, 3.0, z], 0.045);
+      k.box('hullDark', 0.5, 0.3, 0.16, { at: [x, 3.0, z] });
+      k.box('lamp', 0.42, 0.22, 0.04, { at: [x, 3.0, z + 0.09] });
+    }
   });
+  const rig = new THREE.Group();
+  rig.position.set(R.x, y(R.x, R.z), R.z);
+  rig.rotation.y = R.yaw;
+  group.add(rig);
+  // 切り出した氷。土がうすく混じって青白い
+  const iceMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.28, metalness: 0 });
+  iceMat.colorNode = Fn(() => {
+    const p: any = positionLocal;
+    const dirt: any = mx_noise_float(p.mul(vec3(2.1, 5.5, 2.1))).mul(0.7).add(mx_noise_float(p.mul(9)).mul(0.3));
+    const c: any = mix(vec3(0.5, 0.68, 0.76), vec3(0.82, 0.9, 0.93), mx_noise_float(p.mul(3.3)).mul(0.5).add(0.5));
+    return mix(c, vec3(...SOIL).mul(1.5), dirt.smoothstep(0.12, 0.55).mul(0.55));
+  })();
+  const blocks: THREE.BufferGeometry[] = [];
+  for (const [x, h, z, w] of [[1.5, 0, 2.75, 0.8], [2.4, 0, 2.8, 0.72], [3.35, 0, 2.72, 0.84], [1.55, 0, 3.5, 0.74], [2.5, 0, 3.52, 0.82], [3.5, 0, 3.5, 0.7], [1.95, 1, 3.1, 0.76], [2.95, 1, 3.15, 0.7]] as const) {
+    const g = new RoundedBoxGeometry(w, 0.62, 0.62, 2, 0.06);
+    g.rotateY((r() - 0.5) * 0.3).translate(x, 0.79 + h * 0.63, z);
+    blocks.push(g);
+  }
+  const ice = new THREE.Mesh(mergeGeometries(blocks), iceMat);
+  ice.castShadow = ice.receiveShadow = true;
+  rig.add(ice);
+  // 掘りくずの山
+  const heap = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2), soilMaterial());
+  heap.scale.set(1.9, 0.75, 1.4);
+  heap.position.set(-3, -0.08, 0.2);
+  heap.castShadow = heap.receiveShadow = true;
+  rig.add(heap);
+  // 回りながら下がる軸
+  const S = new Kit();
+  S.box('hullDark', 1.15, 0.9, 0.8, { at: [0, 0, 0] });
+  S.box('white', 0.8, 0.5, 0.3, { at: [0, 0.05, 0.5] });
+  S.box('lamp', 0.16, 0.1, 0.04, { at: [0.25, 0.1, 0.67] });
+  const head = S.build();
+  const T = new Kit();
+  T.rod('metal', [0, -7, 0], [0, -0.4, 0], 0.1, 12);
+  for (let i = 0; i < 110; i++) {
+    const a = i * 0.42, b = a + 0.42, h = -6.6 + i * 0.035, h2 = h + 0.035;
+    T.rod('silver', [Math.cos(a) * 0.2, h, Math.sin(a) * 0.2], [Math.cos(b) * 0.2, h2, Math.sin(b) * 0.2], 0.045, 5);
+  }
+  const string = T.build();
+  rig.add(head, string);
 
   // 物資の箱
   for (let i = 0; i < 15; i++) {
@@ -416,7 +501,16 @@ export function createBase(field: HeightField): Base {
   dish.rotation.order = 'YXZ';
   group.add(dish);
 
-  return { group, dish, setGrow: (v) => void (grow.value = v) };
+  const setDrill = (t: number): void => {
+    // 12秒で 2.4 m 掘り下げ、すばやく引き上げる
+    const u = (((t / 14) % 1) + 1) % 1;
+    const down = u < 0.82 ? u / 0.82 : 1 - (u - 0.82) / 0.18;
+    head.position.y = string.position.y = 7.1 - 2.4 * (down * down * (3 - 2 * down));
+    string.rotation.y = -t * 5;
+  };
+  setDrill(0);
+
+  return { group, dish, setDrill, setGrow: (v) => void (grow.value = v) };
 }
 
 export interface Rover {

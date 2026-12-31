@@ -19,7 +19,7 @@ export interface Shot {
   /** orbit: 注視点のまわりを回る / look: その場で見回す */
   control: 'orbit' | 'look';
   /** 縦長の画面で、画角を広げる代わりに後ろへ下がって全体を入れる */
-  dolly?: boolean;
+  dolly?: number;
   /** 見回せる上下の範囲（ラジアン） */
   pitch: [number, number];
   /** カメラの揺れの大きさ（m、場面の単位） */

@@ -138,6 +138,7 @@ export class StayScene extends TourScene {
       // 氷の採掘と探査車
       const u = t - 38;
       site.air.set(24, 250, 0.03, new THREE.Vector3(56, 0, 56));
+      site.base.setDrill(t);
       const g = site.rover.group;
       const x = lerp(16, 50, ease(ramp(u, 0, 13))), z = 66;
       g.position.set(x, f.at(x, z), z);
@@ -150,9 +151,9 @@ export class StayScene extends TourScene {
       this.stand(site, 0, 61.5, 56.5, -2.3, 0.3, 0.15);
       this.stand(site, 1, 57.5, 57.4, 2.6, Math.sin(t * 1.4), 0.35);
       s.cut = 2;
-      s.position.set(lerp(72, 66, u / 18), 0, lerp(78, 74, u / 18));
+      s.position.set(lerp(72, 67.5, ease(u / 18)), 0, lerp(78, 65.5, ease(u / 18)));
       s.position.y = f.at(s.position.x, s.position.z) + 2.1;
-      s.target.set(lerp(50, 57, ease(u / 18)), f.at(57, 54) + 2.6, 56);
+      s.target.set(lerp(50, 59.5, ease(u / 18)), f.at(57, 54) + lerp(2.6, 3.1, ease(u / 18)), lerp(56, 53, ease(u / 18)));
       s.fov = 48;
       s.exposure = 0.95;
     } else if (t < 74) {
