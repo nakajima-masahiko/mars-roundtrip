@@ -102,6 +102,7 @@ export class ArrivalScene extends SpaceScene {
       this.scene.environmentIntensity = 0.1;
       this.sky.brightness.value = 0.85;
       s.cut = 0;
+      s.breadth = undefined;
       s.far = 1e9;
       this.camA(t, s.position);
       s.target.set(-8, 4, 40);
@@ -129,6 +130,7 @@ export class ArrivalScene extends SpaceScene {
       this.setSun(new THREE.Vector3(0.74, 0.36, 0.52));
       this.sky.brightness.value = 0.2;
       s.cut = 1;
+      s.breadth = undefined;
       s.near = 200;
       s.far = 1.2e7;
       s.position.set(lerp(-34_000, 30_000, u), alt, 0);
@@ -151,6 +153,7 @@ export class ArrivalScene extends SpaceScene {
     this.scene.environmentIntensity = lerp(0.6, 0.14, ramp(t, 44, 60));
     this.sky.brightness.value = lerp(0.35, 0.8, ramp(t, 44, 60));
     s.cut = 2;
+    s.breadth = 0.8;
     s.far = 3e7;
     this.camC(t, s.position);
     s.target.set(0, -12, -16);

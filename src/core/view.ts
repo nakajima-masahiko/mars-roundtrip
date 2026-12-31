@@ -100,18 +100,20 @@ export class ViewControl {
     let back = 1;
     if (aspect < wide && shot.dolly) back = Math.max(1, (wide / aspect) * shot.dolly);
     else if (aspect < wide) {
-      const h = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * lerp(aspect, wide, shot.floor ? 0.4 : 0.55);
+      const h = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * lerp(aspect, wide, shot.breadth ?? (shot.floor ? 0.4 : 0.55));
       fov = THREE.MathUtils.radToDeg(2 * Math.atan(h / aspect));
     }
 
-    const offset = camera.position.copy(shot.position).sub(shot.target);
+    const aim = shot.target.clone();
+    if (shot.narrow) aim.lerp(shot.narrow, clamp((wide - aspect) / (wide - 0.5), 0, 1));
+    const offset = camera.position.copy(shot.position).sub(aim);
     const up = shot.up;
     const basisY = up.clone().normalize();
     const q = new THREE.Quaternion().setFromUnitVectors(basisY, new THREE.Vector3(0, 1, 0));
     const s = new THREE.Spherical().setFromVector3(offset.applyQuaternion(q));
     const base = Math.PI / 2 - s.phi;
     this.pitch = clamp(this.pitch, shot.pitch[0] - base, shot.pitch[1] - base);
-    const target = shot.target.clone();
+    const target = aim;
     if (shot.control === 'orbit') {
       s.theta += this.yaw;
       s.phi = clamp(s.phi - this.pitch, 0.02, Math.PI - 0.02);

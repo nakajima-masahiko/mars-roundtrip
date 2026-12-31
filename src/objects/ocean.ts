@@ -118,7 +118,7 @@ export class EarthSea {
       for (const w of WAVES) {
         // 遠くでは規則正しい縞に見えるので、短い波から順に消す
         const len = (2 * Math.PI) / Math.hypot(w.x, w.z);
-        const c: N = flat.x.mul(w.x).add(flat.y.mul(w.z)).sub(this.time.mul(w.w)).cos().mul(w.a).mul(smoothstep(len * 14, len * 4, dist));
+        const c: N = flat.x.mul(w.x).add(flat.y.mul(w.z)).sub(this.time.mul(w.w)).cos().mul(w.a).mul(smoothstep(len * 8, len * 2.5, dist));
         sx.addAssign(c.mul(w.x));
         sz.addAssign(c.mul(w.z));
       }
@@ -147,7 +147,8 @@ export class EarthSea {
       refl.y.assign(refl.y.abs().max(0.01));
       const F: N = float(0.02).add(float(0.98).mul(vd.negate().dot(n).clamp(0, 1).oneMinus().pow(5)));
       const deep: N = mix(vec3(0.006, 0.028, 0.045), vec3(0.01, 0.06, 0.09), this.day);
-      const crest: N = smoothstep(0.15, 0.9, (positionWorld as N).y);
+      // 波頭の明るさ。遠くでは規則正しい点に見えるので消し、近くもむらをつける
+      const crest: N = smoothstep(0.15, 0.9, (positionWorld as N).y).mul(smoothstep(190, 40, dist)).mul(mx_noise_float(vec3(flat.mul(0.045), 6)).mul(0.9).add(0.75).max(0));
       const body: N = deep.add(vec3(0.02, 0.1, 0.1).mul(crest).mul(this.day.add(0.35)));
       const c: N = mix(body, sky(refl.normalize()), F).toVar();
       const h: N = this.sunDir.sub(vd).normalize();

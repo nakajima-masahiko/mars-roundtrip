@@ -69,6 +69,14 @@ export class StayScene extends TourScene {
     for (const w of site.rover.wheels) w.rotation.x = u / 0.65;
   }
 
+  /** いまの狙いを、太陽の方角へ k だけ寄せた点。縦長の画面で太陽を切らないために使う */
+  private toward(site: MarsSite, k: number): THREE.Vector3 {
+    const { position, target } = this.shot;
+    const d = position.distanceTo(target);
+    const sun = (site.air.sunDir.value as THREE.Vector3).clone().setY((target.y - position.y) / d).multiplyScalar(d).add(position);
+    return target.clone().lerp(sun, k);
+  }
+
   /** 塵旋風を置く。遠くの平原は手前の稜線に隠れるので、根元が見える高さへ上げる */
   private devil(site: MarsSite, i: number, t: number, x: number, z: number, gain: number): void {
     const d = site.devils[i]!;
@@ -100,6 +108,7 @@ export class StayScene extends TourScene {
     s.pitch = [-0.25, 1.3];
     s.up.set(0, 1, 0);
     site.evening.visible = false;
+    s.narrow = s.breadth = undefined;
     for (const d of site.devils) d.mesh.visible = false;
     let fade = 0;
     for (const c of [0, 22, 38, 56, 74, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
@@ -167,6 +176,7 @@ export class StayScene extends TourScene {
       s.position.set(lerp(72, 67.5, ease(u / 18)), 0, lerp(78, 65.5, ease(u / 18)));
       s.position.y = f.at(s.position.x, s.position.z) + 2.1;
       s.target.set(lerp(50, 59.5, ease(u / 18)), f.at(57, 54) + lerp(2.6, 3.1, ease(u / 18)), lerp(56, 53, ease(u / 18)));
+      s.narrow = new THREE.Vector3(58.5, s.target.y, 53.5);
       s.fov = 48;
       s.exposure = 0.95;
     } else if (t < 74) {
@@ -181,6 +191,7 @@ export class StayScene extends TourScene {
       s.position.set(lerp(-22, -25, u), 0, lerp(-17, -20, u));
       s.position.y = f.at(s.position.x, s.position.z) + 1.9;
       s.target.set(DISH.x, f.at(DISH.x, DISH.z) + 5.2, DISH.z + lerp(1, 0, u));
+      s.narrow = this.toward(site, 0.42);
       s.fov = 46;
       s.exposure = 1.25;
     } else if (t < 90) {
@@ -222,6 +233,8 @@ export class StayScene extends TourScene {
       const up = ease(ramp(u, 0.42, 0.9));
       const look = new THREE.Vector3().setFromSphericalCoords(24, (90 - 13) * THREE.MathUtils.DEG2RAD, (180 - 291) * THREE.MathUtils.DEG2RAD).add(s.position);
       s.target.lerp(look, up);
+      s.breadth = 0.55;
+      if (up < 1) s.narrow = this.toward(site, 0.16 * (1 - up));
       s.fov = 42;
       s.exposure = lerp(1.35, 2.1, u);
       const seen = smooth(u, 0.55, 0.75);

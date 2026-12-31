@@ -20,6 +20,10 @@ export interface Shot {
   control: 'orbit' | 'look';
   /** 縦長の画面で、画角を広げる代わりに後ろへ下がって全体を入れる */
   dolly?: number;
+  /** 縦長の画面で、狙いをこの点のほうへ寄せる */
+  narrow?: THREE.Vector3;
+  /** 縦長の画面で、横の範囲をどれだけ残すか（0〜1）。省くと場所に応じた標準の値 */
+  breadth?: number;
   /** 見回せる上下の範囲（ラジアン） */
   pitch: [number, number];
   /** カメラの揺れの大きさ（m、場面の単位） */
