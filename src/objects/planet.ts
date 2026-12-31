@@ -3,6 +3,7 @@ import {
   Fn, If, Loop, bool, cameraPosition, dFdx, dFdy, float, min, mix, mx_noise_float, mx_noise_vec3, normalGeometry, positionGeometry, positionWorld,
   select, smoothstep, texture, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
+import { craterMap } from './terrain';
 import { EARTH_ATMOSPHERE, LUT_H, LUT_W, MARS_ATMOSPHERE, transmittanceLUT, type AtmosphereSpec } from './atmosphere';
 
 /* TSL の型定義は演算の組み合わせに追いつかないため、シェーダーの内部では any を使う */
@@ -327,6 +328,7 @@ export interface MarsMaps {
 export const VALLES = { lon0: -100, lon1: -30, lat0: -19.25, lat1: 7 } as const;
 
 export function createMars(maps: MarsMaps, steps: number): Planet {
+  const pits = craterMap();
   const planet: Planet = new Planet({
     spec: MARS_ATMOSPHERE,
     steps,
@@ -358,6 +360,19 @@ export function createMars(maps: MarsMaps, steps: number): Planet {
         col.assign(mix(vec3(0.33, 0.19, 0.115), col, 1.3).max(0.01));
       }
       slope.addAssign(normal ? rough : rough.mul(0.3));
+      if (!normal) {
+        // 低い軌道から見たときの、画像には写っていない小さなクレーター
+        const close = smoothstep(0.42, 0.07, dist).toVar();
+        const layer = (k: number, swap: boolean): N => {
+          const m = (v: N): N => { const w = v.mul(vec2(2 * k, k)); return swap ? w.yx : w; };
+          const c: N = (texture(pits, m(uv)) as N).grad(m(dx), m(dy));
+          const s: N = c.rg.sub(0.5);
+          return vec3(swap ? s.yx : s, c.b.sub(0.5));
+        };
+        const c: N = layer(17, false).add(layer(41, true).mul(0.8)).mul(close).toVar();
+        slope.addAssign(c.xy.mul(-0.55));
+        col.mulAssign(c.z.mul(0.55).add(1));
+      }
       const n1 = r1.z;
       const n2 = r2.z;
       col.mulAssign(n1.mul(0.1).add(n2.mul(0.08)).mul(near).mul(normal ? 1 : 0.55).add(1));

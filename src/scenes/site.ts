@@ -28,6 +28,8 @@ export interface MarsSite {
   rover: Rover;
   crew: Astronaut[];
   sky: StarSky;
+  /** 夕方の空の地球。滞在の最後だけ見せる */
+  evening: THREE.Group;
   lander: Lander & { body: THREE.Group; plumes: { group: THREE.Group; list: Plume[] } };
   /** 噴射で舞い上がる砂 */
   blast: Particles;
@@ -144,12 +146,14 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
     },
   });
 
-  scene.add(sky.group, ground, rocks, base.group, rover.group, body, blast.mesh, storm.mesh, trail.mesh, ...crew.map((c) => c.group));
+  const evening = new THREE.Group();
+  evening.visible = false;
+  scene.add(evening, sky.group, ground, rocks, base.group, rover.group, body, blast.mesh, storm.mesh, trail.mesh, ...crew.map((c) => c.group));
   scene.environment = environment(renderer, {
     sun: new THREE.Vector3(0, 1, 0), sunPower: 0, space: [0.5, 0.35, 0.23], planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.02, planetColor: [0.24, 0.13, 0.07],
   });
   return {
-    scene, field, air, base, rover, crew, sky, blast, storm, trail, padY,
+    scene, field, air, base, rover, crew, sky, evening, blast, storm, trail, padY,
     lander: { ...lander, body, plumes },
     prepare(camera) {
       air.follow(camera);

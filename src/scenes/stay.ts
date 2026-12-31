@@ -1,16 +1,44 @@
 import * as THREE from 'three/webgpu';
+import { Fn, float, uv, vec3, vec4 } from 'three/tsl';
 import { ease, lerp, ramp, smooth, track } from '../core/math';
 import { DISH, GREENHOUSE } from '../objects/base';
+import { Tag } from '../objects/label';
 import { PAD } from '../objects/terrain';
 import { marsSite, restHeight, type MarsSite } from './site';
 import { TourScene, type Shot } from './types';
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+/** 明るい星。芯と、うすいにじみ */
+function glint(color: [number, number, number], halo: number): THREE.Sprite {
+  const mat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const d: any = (uv() as any).sub(0.5).length().mul(2);
+  mat.colorNode = Fn(() => {
+    const core: any = d.div(0.1).pow(2).negate().exp();
+    const soft: any = float(1).sub(d).max(0).pow(4).mul(halo);
+    return vec4(vec3(...color).mul(core.add(soft)), 1);
+  })();
+  const s = new THREE.Sprite(mat);
+  s.renderOrder = -2;
+  return s;
+}
+
+/**
+ * 752日目の夕方の空での、地球の方角。軌道計算では太陽の東47度にあり、宵の明星になる。
+ * 日没の太陽（方位262度）からの離れ方が合うように、方位298度、高さ25度に置く。
+ */
+const EARTH_DIR = new THREE.Vector3().setFromSphericalCoords(1, (90 - 25) * THREE.MathUtils.DEG2RAD, (180 - 298) * THREE.MathUtils.DEG2RAD);
+
 /** 場面6: 火星滞在。基地の朝、温室、氷の採掘、合の通信、砂嵐、青い夕焼け */
 export class StayScene extends TourScene {
   private site!: MarsSite;
+  private readonly earth = glint([1.5, 2.3, 4.2], 0.06);
+  private readonly moon = glint([0.5, 0.5, 0.5], 0);
+  private readonly earthTag = new Tag('地球', 0.034, '#bcd6ff', 'right');
 
   async load(): Promise<void> {
     this.site = await marsSite(this.ctx);
+    this.site.evening.add(this.earth, this.moon, this.earthTag.sprite);
   }
 
   override get views(): THREE.Scene[] {
@@ -62,6 +90,7 @@ export class StayScene extends TourScene {
     s.control = 'orbit';
     s.pitch = [-0.25, 1.3];
     s.up.set(0, 1, 0);
+    site.evening.visible = false;
     let fade = 0;
     for (const c of [0, 22, 38, 56, 74, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
     s.fade = ease(fade);
@@ -158,8 +187,11 @@ export class StayScene extends TourScene {
     } else {
       // 最後の夕暮れ
       const u = (t - 90) / 20;
-      site.air.set(lerp(5.5, -1.6, u), 262, 0, new THREE.Vector3(24, 0, 40));
-      site.sky.brightness.value = 0.35 * smooth(u, 0.7, 1);
+      // 前半は青い夕日、後半は星が出るまで空を見上げる
+      site.air.set(lerp(lerp(5.5, -1.6, ramp(u, 0, 0.55)), -8, ease(ramp(u, 0.5, 1))), 262, 0, new THREE.Vector3(24, 0, 40));
+      const night = smooth(u, 0.5, 0.9);
+      site.scene.environmentIntensity = lerp(0.4, 0.07, night);
+      site.sky.brightness.value = night;
       site.base.setGrow(1);
       const x = 21, z = 44;
       this.stand(site, 0, x, z, -1.72, 0.9, 0.12);
@@ -172,8 +204,21 @@ export class StayScene extends TourScene {
       s.position.set(lerp(27.5, 31, u), 0, lerp(45.2, 47, u));
       s.position.y = f.at(s.position.x, s.position.z) + lerp(1.35, 2.3, u);
       s.target.set(lerp(12, 4, u), f.at(x, z) + 2.1, lerp(42.8, 41, u));
+      const up = ease(ramp(u, 0.42, 0.9));
+      const look = new THREE.Vector3().setFromSphericalCoords(24, (90 - 13) * THREE.MathUtils.DEG2RAD, (180 - 291) * THREE.MathUtils.DEG2RAD).add(s.position);
+      s.target.lerp(look, up);
       s.fov = 42;
-      s.exposure = lerp(1.35, 1.9, u);
+      s.exposure = lerp(1.35, 2.1, u);
+      const seen = smooth(u, 0.55, 0.75);
+      const from = s.position;
+      site.evening.visible = seen > 0.01;
+      this.earth.position.copy(from).addScaledVector(EARTH_DIR, 40_000);
+      this.earth.scale.setScalar(1500 * seen);
+      // 月は地球のすぐ横に、小さな点で見える
+      this.moon.position.copy(from).addScaledVector(EARTH_DIR, 40_000).add(new THREE.Vector3(0, -60, -120));
+      this.moon.scale.setScalar(420 * seen);
+      this.earthTag.sprite.position.copy(this.earth.position);
+      this.earthTag.opacity = smooth(u, 0.72, 0.82);
       s.bloom = 0.4;
     }
     if (t >= 38 || t < 22) site.trail.gain.value ||= 1;
@@ -182,5 +227,6 @@ export class StayScene extends TourScene {
 
   override beforeRender(camera: THREE.PerspectiveCamera): void {
     this.site.prepare(camera);
+    if (this.site.evening.visible) this.earthTag.update(camera);
   }
 }

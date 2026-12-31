@@ -98,7 +98,7 @@ export class ViewControl {
     const wide = 1.5;
     let fov = shot.fov;
     let back = 1;
-    if (aspect < wide && shot.dolly) back = Math.max(1, (wide / aspect) * 0.76);
+    if (aspect < wide && shot.dolly) back = Math.max(1, (wide / aspect) * 0.92);
     else if (aspect < wide) {
       const h = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * lerp(aspect, wide, shot.floor ? 0.4 : 0.55);
       fov = THREE.MathUtils.radToDeg(2 * Math.atan(h / aspect));
