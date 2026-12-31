@@ -27,6 +27,8 @@ export class Walk {
   lean = 0;
   hour: Hour = 'morning';
   indoors = false;
+  /** 基地の談話室の中にいるか */
+  room = false;
   /** 場所や時刻を移った直後の暗さ */
   dim = 1;
   clock = 0;
@@ -51,12 +53,12 @@ export class Walk {
   private vy = 0;
   private stride = 0;
 
-  place(x: number, z: number, yaw: number, indoors = false): void {
-    Object.assign(this, { x, z, yaw, indoors, pitch: 0, lift: 0, vx: 0, vz: 0, vy: 0, dim: 1, seat: null });
+  place(x: number, z: number, yaw: number, indoors = false, room = false): void {
+    Object.assign(this, { x, z, yaw, indoors, room, pitch: 0, lift: 0, vx: 0, vz: 0, vy: 0, dim: 1, seat: null });
   }
 
   board(seat: 'cab' | 'chase'): void {
-    Object.assign(this, { seat, indoors: false, look: 0, pitch: 0, lift: 0, dim: 1 });
+    Object.assign(this, { seat, indoors: false, room: false, look: 0, pitch: 0, lift: 0, dim: 1 });
     this.rover.trail = this.rover.yaw;
     this.x = this.rover.x;
     this.z = this.rover.z;

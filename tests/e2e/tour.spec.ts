@@ -141,7 +141,7 @@ test('火星の基地を歩いて、旅に戻れる', async ({ page }) => {
   await expect.poll(async () => { const p = await at(); return Math.hypot(p.x - from.x, p.z - from.z); }, { timeout: 20_000 }).toBeGreaterThan(1);
   await page.keyboard.up('w');
   // どの場所に移っても、動ける位置に立つ
-  for (const name of ['温室の中', '氷の櫓', 'アンテナ', '着陸船', '基地の前']) {
+  for (const name of ['温室の中', '談話室', '氷の櫓', 'アンテナ', '着陸船', '基地の前']) {
     await page.locator('#spots button', { hasText: name }).click();
     expect((await at()).free, name).toBe(true);
   }

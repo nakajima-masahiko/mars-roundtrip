@@ -1,4 +1,6 @@
 import * as THREE from 'three/webgpu';
+import type { Ground } from '../core/walk';
+import { Footing } from './footing';
 import { Fn, abs, floor, fract, hash, mix, mx_noise_float, positionLocal, smoothstep, uniform, uv, vec3 } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { breathe, rng } from '../core/math';
@@ -92,6 +94,11 @@ function boardArt(): THREE.CanvasTexture {
 export class Lounge {
   readonly group = new THREE.Group();
   private readonly time: N = uniform(0);
+  /** 窓の外が晴れている度合いと、そのときの空の色 */
+  private readonly clear: N = uniform(0);
+  private readonly sky: N = uniform(new THREE.Color());
+  /** 晴れた日に、日めくりの「砂嵐」の行を隠す紙 */
+  private readonly cover = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.12), new THREE.MeshStandardNodeMaterial({ color: 0x26343c, roughness: 0.8 }));
   private readonly lamp = new THREE.PointLight(0xffc890, 9, 9, 1.5);
   private readonly pendant = new THREE.Group();
   private readonly crew: Crew[] = [];
@@ -195,7 +202,12 @@ export class Lounge {
       const a: N = mx_noise_float(vec3(p.x.mul(2.2).sub(t.mul(1.1)), p.y.mul(3.4).add(t.mul(0.12)), t.mul(0.22)));
       const b: N = mx_noise_float(vec3(p.x.mul(6).sub(t.mul(2.6)).add(a), p.y.mul(13), t.mul(0.4)));
       const k2: N = a.mul(0.32).add(b.mul(0.22)).add(p.y.mul(0.35)).add(0.42).max(0.05);
-      return mix(vec3(0.1, 0.035, 0.012), vec3(0.4, 0.15, 0.05), k2).mul(k2.mul(0.75).add(0.1));
+      const storm: N = mix(vec3(0.1, 0.035, 0.012), vec3(0.4, 0.15, 0.05), k2).mul(k2.mul(0.75).add(0.1));
+      // 晴れた日は、地平線の下に砂の平原が見える
+      const plain: N = p.y.sub(0.46).add(mx_noise_float(vec3(p.x.mul(5), 3, 1)).mul(0.012)).smoothstep(0, 0.006);
+      const near: N = p.y.div(0.46).clamp(0, 1);
+      const dunes: N = mx_noise_float(vec3(p.x.mul(7), near.pow(4).mul(30), 5)).mul(0.22).add(1);
+      return mix(storm, mix(mix(vec3(0.3, 0.16, 0.09).mul(dunes), vec3(0.72, 0.6, 0.5), near.pow(5)), vec3(1), plain).mul(this.sky).mul(mix(1, p.y.mul(-0.5).add(1.25), plain)), this.clear);
     })();
     const outside = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), dust);
     outside.position.set(0, 1.72, FRONT + 0.5);
@@ -290,7 +302,9 @@ export class Lounge {
       m.rotation.set(0, Math.PI, tilt);
       return m;
     };
-    this.group.add(board, sheet(0, 0.72, 1.55, 1.62, 0.02), sheet(1, 0.6, -1.4, 1.95, 0), sheet(2, 0.58, -1.62, 1.27, -0.03));
+    this.cover.position.set(-1.4, 1.747, FRONT - 0.016);
+    this.cover.rotation.y = Math.PI;
+    this.group.add(this.cover, board, sheet(0, 0.72, 1.55, 1.62, 0.02), sheet(1, 0.6, -1.4, 1.95, 0), sheet(2, 0.58, -1.62, 1.27, -0.03));
 
     // 天井から下げた灯り
     const shade = new THREE.Mesh(new THREE.LatheGeometry([[0.05, 0.2], [0.1, 0.17], [0.24, 0.02], [0.26, -0.03]].map(([a, b]) => new THREE.Vector2(a, b)), 40), new THREE.MeshStandardNodeMaterial({ color: 0xd8773c, emissive: 0xff9a50, emissiveIntensity: 0.28, roughness: 0.6, side: THREE.DoubleSide }));
@@ -335,7 +349,19 @@ export class Lounge {
     c.group.add(g);
   }
 
-  setTime(t: number): void {
+  /** 部屋の中で、立って歩ける所を調べる */
+  async ground(): Promise<Ground> {
+    this.setTime(0);
+    const map = new Footing({ x0: 0.3 - R, z0: BACK + 0.2, x1: R - 0.3, z1: FRONT - 0.2 }, 0.1, 0.22);
+    await map.trace(this.group, () => 0);
+    return { height: () => 0, solid: (x, z, r) => map.solid(x, z, r) };
+  }
+
+  /** sky を渡すと、窓の外を砂嵐ではなく、その色の晴れた空にする */
+  setTime(t: number, sky?: readonly [number, number, number]): void {
+    this.clear.value = sky ? 1 : 0;
+    this.cover.visible = sky !== undefined;
+    if (sky) this.sky.value.setRGB(...sky);
     this.time.value = t % 512;
     // 強い風で、灯りがかすかに揺れてまたたく
     const sway = 0.022 * Math.sin(t * 1.15) + 0.01 * Math.sin(t * 2.7);
