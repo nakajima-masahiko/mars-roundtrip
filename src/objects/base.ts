@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, mix, normalView, normalWorld, positionLocal, positionViewDirection, uniform, vec3, vec4, mx_noise_float } from 'three/tsl';
+import { Fn, float, attribute, mix, normalView, normalWorld, positionLocal, positionViewDirection, uniform, vec3, vec4, mx_noise_float } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { breathe, rng } from '../core/math';
@@ -637,6 +637,31 @@ export interface Astronaut {
   point(k: number): void;
   /** はしごの上り下り。phase は1段ごとに π 進む */
   climb(phase: number): void;
+  /** 両手で胸の前に物を持つ。k で高く掲げる。返すのは手のあいだの高さと奥行き */
+  carry(k: number): readonly [number, number];
+}
+
+/** 掘り出したばかりの、筒形の氷。長さ0.72 m、軸は x */
+export function createIceCore(): THREE.Mesh {
+  const mat = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.2, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05 });
+  const p: any = positionLocal;
+  // 降り積もった層が縞になり、ところどころに砂が混じる
+  const band: any = mx_noise_float(vec3(p.x.mul(26), p.y.mul(3), p.z.mul(3)));
+  const bubble: any = mx_noise_float(p.mul(95)).smoothstep(0.25, 0.6);
+  const dirt: any = mx_noise_float(vec3(p.x.mul(11).add(4), p.y.mul(9), p.z.mul(9))).smoothstep(0.22, 0.6);
+  // 正面は奥まで透けて暗く、縁は明るい。ひびが白く走る
+  const deep: any = normalView.dot(positionViewDirection).clamp(0, 1).pow(1.4);
+  const crack: any = float(1).sub(mx_noise_float(vec3(p.x.mul(9), p.y.mul(17), p.z.mul(17)).add(7)).abs().mul(14)).max(0).pow(2);
+  const layer: any = band.smoothstep(-0.25, 0.3);
+  const ice: any = mix(vec3(0.74, 0.88, 0.94), mix(vec3(0.05, 0.17, 0.24), vec3(0.3, 0.52, 0.62), layer), deep.mul(0.92)).add(bubble.mul(0.12)).add(crack.mul(0.3));
+  mat.colorNode = mix(ice, vec3(...SOIL).mul(1.4), dirt.mul(0.6));
+  // 裏から透ける光
+  mat.emissiveNode = mix(vec3(0.02, 0.09, 0.13), vec3(0.07, 0.17, 0.21), layer).add(float(1).sub(deep).mul(0.1)).mul(float(1).sub(dirt.mul(0.8)));
+  const g = latheGeo([[0.001, -0.36], [0.05, -0.36], [0.058, -0.352], [0.059, -0.1], [0.057, -0.095], [0.0585, -0.09], [0.0585, 0.17], [0.056, 0.176], [0.059, 0.182], [0.058, 0.352], [0.05, 0.36], [0.001, 0.36]], 36);
+  g.rotateY(Math.PI / 2);
+  const m = new THREE.Mesh(g, mat);
+  m.castShadow = true;
+  return m;
 }
 
 /** 船外活動服の乗員。身長約1.85 m、正面は +z */
@@ -726,6 +751,14 @@ export function createAstronaut(accent = true): Astronaut {
     a.rotation.z = 0.2 + 0.42 * k;
     b.rotation.x = -0.35 + 0.22 * k;
   };
+  const carry = (k: number) => {
+    const up = 0.75 + 0.45 * k, low = 0.85 + 0.1 * k;
+    for (const [i, [a, b]] of arms.entries()) {
+      a.rotation.set(-up, 0, (i ? 1 : -1) * 0.02);
+      b.rotation.set(-low, 0, (i ? -1 : 1) * 0.12);
+    }
+    return [1.42 - 0.29 * Math.cos(up) - 0.32 * Math.cos(up + low) + 0.1, 0.29 * Math.sin(up) + 0.32 * Math.sin(up + low)] as const;
+  };
   const climb = (p: number) => {
     legs.forEach(([a, b], i) => {
       const up = 0.5 + 0.5 * Math.sin(p + i * Math.PI);
@@ -738,5 +771,5 @@ export function createAstronaut(accent = true): Astronaut {
       b.rotation.set(-0.75 + 0.35 * up, 0, 0);
     });
   };
-  return { group, pose, point, climb };
+  return { group, pose, point, climb, carry };
 }

@@ -14,6 +14,8 @@ import { TourScene, type Shot } from './types';
 
 /** 最初の一歩の長さ */
 const STEP = 10;
+/** 掘り出した氷の近景へ切り替える時刻 */
+const CORE = 48.5;
 /** 砂嵐の途中で、部屋の中へ切り替える時刻 */
 const INDOORS = 81.5;
 
@@ -145,6 +147,27 @@ export class StayScene extends TourScene {
     s.exposure = 1;
   }
 
+  /** 筒形の氷を、日の光にかざす */
+  private iceCore(site: MarsSite, t: number, s: Shot): void {
+    const v = ramp(t, CORE, 56), k = 0.5 * smooth(v, 0.12, 0.5);
+    const x = 61.6, z = 58.2;
+    this.stand(site, 0, x, z, 0.15);
+    const [h, d] = site.crew[0]!.carry(k);
+    site.core.visible = true;
+    site.core.position.set(0, h, d);
+    site.core.rotation.set(t * 0.12, 0, 0.05 * Math.sin(t * 0.9));
+    this.stand(site, 1, x + 0.92, z - 0.05, -0.95, Math.sin(t * 0.8), 0.12);
+    site.crew[1]!.point(0.62 * smooth(v, 0.35, 0.55));
+    const y = site.field.at(x, z);
+    s.cut = 8;
+    s.position.set(x + lerp(2.0, 1.5, ease(v)), y + lerp(1.5, 1.4, v), z + lerp(2.7, 2.2, ease(v)));
+    s.target.set(x + 0.32, y + 1.5, z + 0.1);
+    s.narrow = new THREE.Vector3(x + 0.33, y + 1.45, z + 0.1);
+    s.breadth = 0.6;
+    s.fov = 40;
+    s.exposure = 0.86;
+  }
+
   update(t: number): Shot {
     const { site } = this;
     const s = this.shot;
@@ -162,9 +185,10 @@ export class StayScene extends TourScene {
     s.narrow = s.breadth = undefined;
     for (const d of site.devils) d.mesh.visible = false;
     site.drone.group.visible = false;
+    site.core.visible = false;
     this.indoors = t >= INDOORS && t < 90;
     let fade = 0;
-    for (const c of [0, STEP, 22, 38, 56, 74, INDOORS, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
+    for (const c of [0, STEP, 22, 38, CORE, 56, 74, INDOORS, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
     s.fade = ease(fade);
 
     site.lander.body.visible = true;
@@ -236,6 +260,7 @@ export class StayScene extends TourScene {
       s.narrow = new THREE.Vector3(58.5, s.target.y, 53.5);
       s.fov = 48;
       s.exposure = 0.95;
+      if (t >= CORE) this.iceCore(site, t, s);
     } else if (t < 74) {
       // 443日目。太陽の向こうの地球へ、日没のアンテナが向く
       const u = (t - 56) / 18;
