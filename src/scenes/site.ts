@@ -11,7 +11,7 @@ import { landerPlumes } from '../objects/fleet';
 import { MarsAir } from '../objects/marsair';
 import { StarSky } from '../objects/stars';
 import { HeightField, PAD, createGround, createRocks } from '../objects/terrain';
-import { LANDER_FOOT, createLander, type Lander } from '../objects/vehicles';
+import { LANDER_FOOT, createLadder, createLander, type Lander } from '../objects/vehicles';
 import { weather } from '../objects/weather';
 import { STAR_TILT } from './space';
 import type { SceneContext } from './types';
@@ -32,7 +32,7 @@ export interface MarsSite {
   sky: StarSky;
   /** 夕方の空の地球。滞在の最後だけ見せる */
   evening: THREE.Group;
-  lander: Lander & { body: THREE.Group; plumes: { group: THREE.Group; list: Plume[] } };
+  lander: Lander & { body: THREE.Group; plumes: { group: THREE.Group; list: Plume[] }; ladder: THREE.Group };
   /** 噴射で舞い上がる砂 */
   blast: Particles;
   /** 砂嵐で流れる砂 */
@@ -91,7 +91,8 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
   lander.group.rotation.x = -Math.PI / 2;
   const plumes = landerPlumes();
   lander.group.add(plumes.group);
-  body.add(lander.group);
+  const ladder = createLadder();
+  body.add(lander.group, ladder);
 
   const padY = field.at(PAD.x, PAD.z) + 0.23;
   const n = (x: number) => Math.round(x * quality.density);
@@ -180,7 +181,7 @@ async function build({ assets, quality, renderer }: SceneContext): Promise<MarsS
   });
   return {
     scene, field, air, base, rover, crew, sky, evening, blast, storm, trail, devils, drone, padY,
-    lander: { ...lander, body, plumes },
+    lander: { ...lander, body, plumes, ladder },
     prepare(camera) {
       air.follow(camera);
       rover.group.updateMatrixWorld();

@@ -102,6 +102,7 @@ export class AscentScene extends SpaceScene {
     const h = 1.7 * u * u + 0.32 * u ** 3;
     const rest = restHeight(site);
     const body = site.lander.body;
+    site.lander.ladder.visible = false;
     body.visible = true;
     body.position.set(PAD.x + 0.012 * h * smooth(h, 80, 900), rest + h, PAD.z);
     body.rotation.set(0, 0.6, -0.1 * smooth(h, 100, 700));

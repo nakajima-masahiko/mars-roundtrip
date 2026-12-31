@@ -1,13 +1,17 @@
 import * as THREE from 'three/webgpu';
 import { Fn, float, uv, vec3, vec4 } from 'three/tsl';
 import { ease, lerp, ramp, smooth, track } from '../core/math';
-import { DISH, GREENHOUSE } from '../objects/base';
+import { DISH, GREENHOUSE, type Astronaut } from '../objects/base';
 import { Tag } from '../objects/label';
 import { PAD } from '../objects/terrain';
+import { LADDER, LANDER_FOOT } from '../objects/vehicles';
 import { marsSite, restHeight, type MarsSite } from './site';
 import { TourScene, type Shot } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+
+/** 最初の一歩の長さ */
+const STEP = 10;
 
 /** 明るい星。芯と、うすいにじみ */
 function glint(color: [number, number, number], halo: number): THREE.Sprite {
@@ -93,8 +97,39 @@ export class StayScene extends TourScene {
     const c = site.crew[i]!;
     c.group.visible = true;
     c.group.position.set(x, site.field.at(x, z) + 0.02 + Math.abs(Math.cos(phase)) * 0.05 * amount, z);
-    c.group.rotation.y = yaw;
+    c.group.rotation.set(0, yaw, 0);
     c.pose(phase, amount);
+  }
+
+  /** はしごを降りきり、火星の地面に立つ */
+  private firstStep(site: MarsSite, t: number, s: Shot): void {
+    site.air.set(lerp(13, 15, t / STEP), 112, 0, new THREE.Vector3(PAD.x, 0, PAD.z));
+    const body = site.lander.body;
+    body.updateMatrixWorld();
+    const at = (x: number, h: number, z: number) => body.localToWorld(new THREE.Vector3(x, LANDER_FOOT + h, z)).setY(site.padY + h);
+    const [first, second] = site.crew as [Astronaut, Astronaut];
+    first.group.visible = second.group.visible = true;
+    // 1段ごとに少し止まりながら降りる
+    const n = ramp(t, 0, 4.4) * 5, step = Math.floor(n) + ease(n % 1);
+    const h = Math.max(0, 1.5 - step * 0.3);
+    const turn = ease(ramp(t, 5.3, 6.7)), go = ramp(t, 6.3, STEP);
+    const x = LADDER.foot - h * LADDER.slope + 0.47 + ease(go) * 1.15;
+    first.group.position.copy(at(x, h + 0.02, ease(go) * 0.35));
+    first.group.rotation.set(-0.17 * smooth(h, 0, 0.5) * -1, body.rotation.y - Math.PI / 2 + turn * (Math.PI - 0.3), 0, 'YXZ');
+    if (h > 0.001) first.climb(step * Math.PI + Math.PI / 2);
+    else if (t < 6.3) first.pose(turn * Math.PI * 2, 0.3 * Math.sin(turn * Math.PI));
+    else first.pose(ease(go) * 1.15 * 4.2, 0.7 * (1 - smooth(go, 0.75, 1)));
+    second.group.position.copy(at(5.05, LADDER.deck - LANDER_FOOT + 0.03, 0.1));
+    second.group.rotation.set(0, body.rotation.y + Math.PI / 2, 0);
+    second.pose(0.4, 0.1);
+    s.cut = 6;
+    const u = t / STEP, back = ease(ramp(t, 4.6, STEP));
+    s.position.copy(at(lerp(9.6, 11.2, u), lerp(0.95, 1.15, u), lerp(2.7, 3.7, u)));
+    s.target.copy(at(lerp(7.1, 7.5, back), lerp(1.15, 1.5, back), 0.1 * back));
+    s.floor = () => site.padY + 0.5;
+    s.breadth = 0.25;
+    s.fov = 42;
+    s.exposure = 1;
   }
 
   update(t: number): Shot {
@@ -115,13 +150,14 @@ export class StayScene extends TourScene {
     for (const d of site.devils) d.mesh.visible = false;
     site.drone.group.visible = false;
     let fade = 0;
-    for (const c of [0, 22, 38, 56, 74, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
+    for (const c of [0, STEP, 22, 38, 56, 74, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
     s.fade = ease(fade);
 
     site.lander.body.visible = true;
     site.lander.body.position.set(PAD.x, restHeight(site), PAD.z);
     site.lander.body.rotation.set(0, 0.6, 0);
     site.lander.setLegs(1);
+    site.lander.ladder.visible = true;
     site.lander.plumes.group.visible = false;
     site.blast.mesh.visible = false;
     site.storm.mesh.visible = false;
@@ -135,7 +171,8 @@ export class StayScene extends TourScene {
     this.drive(site, 20);
 
     const focus = new THREE.Vector3(-8, 0, 8);
-    if (t < 22) {
+    if (t < STEP) this.firstStep(site, t, s);
+    else if (t < 22) {
       // 朝の基地
       site.air.set(lerp(19, 33, t / 22), 112, 0, focus);
       this.drive(site, lerp(4, 62, t / 22));
@@ -146,7 +183,7 @@ export class StayScene extends TourScene {
       this.devil(site, 0, t, -1080 + t * 6, -470 - t * 8, 1);
       this.devil(site, 1, t, -1500 + t * 5, -1250, 0.8);
       site.drone.fly(this.flyA, t);
-      this.camA(t, s.position);
+      this.camA(lerp(4, 22, ramp(t, STEP, 22)), s.position);
       s.target.set(lerp(-4, -16, t / 22), 3, lerp(4, 6, t / 22));
       s.fov = 44;
       s.exposure = 0.95;

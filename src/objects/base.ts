@@ -635,6 +635,8 @@ export interface Astronaut {
   pose(phase: number, amount: number): void;
   /** 左腕を上げて前を指す。0で下ろす */
   point(k: number): void;
+  /** はしごの上り下り。phase は1段ごとに π 進む */
+  climb(phase: number): void;
 }
 
 /** 船外活動服の乗員。身長約1.85 m、正面は +z */
@@ -719,5 +721,17 @@ export function createAstronaut(accent = true): Astronaut {
     a.rotation.z = 0.2 + 0.42 * k;
     b.rotation.x = -0.35 + 0.22 * k;
   };
-  return { group, pose, point };
+  const climb = (p: number) => {
+    legs.forEach(([a, b], i) => {
+      const up = 0.5 + 0.5 * Math.sin(p + i * Math.PI);
+      a.rotation.set(-0.28 - 0.62 * up, 0, (i ? 1 : -1) * 0.05);
+      b.rotation.x = 0.3 + 0.85 * up;
+    });
+    arms.forEach(([a, b], i) => {
+      const up = 0.5 - 0.5 * Math.sin(p + i * Math.PI);
+      a.rotation.set(-1.45 - 0.6 * up, 0, (i ? 1 : -1) * 0.04);
+      b.rotation.set(-0.75 + 0.35 * up, 0, 0);
+    });
+  };
+  return { group, pose, point, climb };
 }
