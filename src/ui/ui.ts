@@ -66,7 +66,10 @@ export class UI {
     });
     $('sound').addEventListener('click', () => this.toggleSound());
     const about = $<HTMLDialogElement>('about');
-    $('menu').addEventListener('click', () => about.showModal());
+    $('menu').addEventListener('click', () => {
+      this.tech();
+      about.showModal();
+    });
     about.addEventListener('click', (e) => e.target === about && about.close());
 
     const touch = () => void (this.lastInput = performance.now());
@@ -126,8 +129,14 @@ export class UI {
     $<HTMLButtonElement>('start').disabled = false;
     $('startlabel').textContent = '出発する';
     $('startsound').hidden = false;
-    $('tech').textContent = `描画方式: ${this.app.engine.backend}`;
+    this.tech();
     for (const r of document.querySelectorAll<HTMLInputElement>('#quality input')) r.checked = r.value === this.app.engine.quality.level;
+  }
+
+  /** 端末でどう動いているかを、設定画面の下に書く */
+  private tech(): void {
+    const { engine, frameMs } = this.app;
+    $('tech').textContent = `描画方式: ${engine.backend}、細かさ: ${engine.detail.toFixed(2)}倍${frameMs ? `、再生中の速さ: 毎秒${Math.round(1000 / frameMs)}コマ` : ''}`;
   }
 
   onQuality(fn: (level: string) => void): void {

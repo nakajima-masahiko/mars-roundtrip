@@ -16,6 +16,8 @@ export class App {
   onFrame: (p: TourPoint, day: number, shot: Shot | null, scene: TourScene | null) => void = () => {};
   onError: (e: unknown) => void = () => {};
   private scenes = new Map<SceneId, { promise: Promise<TourScene>; ready?: TourScene }>();
+  /** 再生中のフレーム時間の平均（ミリ秒） */
+  frameMs = 0;
   private last = 0;
   private clock = 0;
   private manual = false;
@@ -86,6 +88,7 @@ export class App {
     this.drawn = key;
     if (this.still > 6) return this.idleFrame();
     if (!document.hidden && this.engine.adapt(ms)) this.resize();
+    if (this.playing && !this.waiting && ms < 400) this.frameMs += (ms - this.frameMs) * (this.frameMs ? 0.03 : 1);
     if (this.playing && !this.waiting) this.seek(this.time + dt * this.speed);
     if (this.time >= DURATION) this.playing = false;
     this.draw(dt);
