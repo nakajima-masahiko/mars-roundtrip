@@ -81,6 +81,7 @@ export class DepartureScene extends SpaceScene {
         this.ship.group.position.set(0, 0, 0);
         this.setSun(new THREE.Vector3(0.62, 0.62, 0.34));
         s.cut = 0;
+        s.breadth = 0.8;
         this.camA(t, s.position);
         s.target.set(0, 0, -52);
         s.fov = 44;
@@ -92,6 +93,7 @@ export class DepartureScene extends SpaceScene {
         this.ship.group.position.set(0, 0, z);
         this.setSun(new THREE.Vector3(0.62, 0.62, 0.34), this.ship.group.position);
         s.cut = 1;
+        s.breadth = undefined;
         s.position.set(96, 34, 62);
         s.target.set(0, 0, z * 0.94 + 6);
         s.fov = lerp(44, 34, ease(ramp(t, 15, 22)));
@@ -113,6 +115,7 @@ export class DepartureScene extends SpaceScene {
     this.setSun(new THREE.Vector3(-0.95, 0.32, 0.12));
     this.scene.environmentIntensity = 0.12;
     s.cut = 2;
+    s.breadth = 0.68;
     s.far = 3e9;
     s.exposure = 1.05;
     this.camC(t, s.position);
