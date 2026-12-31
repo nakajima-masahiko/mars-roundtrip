@@ -94,14 +94,16 @@ h1 { font-size: clamp(38px, 7.4vw, 92px); line-height: 1.12; font-weight: 700; l
 .nb { white-space: nowrap; }
 #go { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
 #go button { margin: 0; }
-#startsound, #resume { height: 56px; border-radius: 28px; padding: 0 22px; background: rgba(38, 42, 50, 0.78); }
+#startsound, #resume, #pick, #share { height: 56px; border-radius: 28px; padding: 0 22px; background: rgba(38, 42, 50, 0.78); }
 #resume { display: grid; align-content: center; line-height: 1.25; }
 #resume[hidden] { display: none; }
 #resume small { font-size: 13px; color: var(--ink); opacity: 0.85; }
-#startsound:hover, #resume:hover { background: rgba(70, 76, 88, 0.85); }
-#outro { background: rgba(0, 0, 0, 0.35); align-content: center; justify-items: center; text-align: center; padding: 24px; animation: in 2s; }
+#startsound:hover, #resume:hover, #pick:hover, #share:hover { background: rgba(70, 76, 88, 0.85); }
+#outro { background: linear-gradient(transparent 35%, rgba(0, 0, 0, 0.72)); justify-items: center; text-align: center; padding: 24px 24px calc(var(--b) + 6vh); animation: in 2s; }
 #outro h2 { font-size: clamp(32px, 5vw, 60px); line-height: 1.2; }
-#outro p { margin-top: 12px; }
+#outro p { margin-top: 10px; }
+#outro .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 22px; }
+#outro .row button { margin: 0; }
 @keyframes in { from { opacity: 0; } }
 #fallback { background: #120b08; align-content: start; z-index: 5; overflow: auto; padding-top: 48px; }
 #fallback > div { max-width: 60em; }
@@ -165,6 +167,10 @@ input[type="radio"] { width: 18px; height: 18px; accent-color: var(--mars); marg
   h1 { font-size: 34px; }
   #intro p { margin-top: 8px; }
   #go { margin-top: 12px; }
-  #start, #startsound, #resume { height: 46px; }
+  #start, #startsound, #resume, #again, #pick, #share { height: 46px; }
+  #outro { padding-bottom: calc(var(--b) + 10px); }
+  #outro h2 { font-size: 26px; }
+  #outro p { margin-top: 2px; font-size: 14px; }
+  #outro .row { margin-top: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01s !important; animation-duration: 0.01s !important; } }

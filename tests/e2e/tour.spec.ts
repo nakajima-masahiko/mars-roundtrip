@@ -63,6 +63,13 @@ test('途中で開き直すと、続きから見られる', async ({ page }) => 
   await page.locator('#resume').click();
   expect(await page.evaluate(() => (window as any).__app.time)).toBeGreaterThan(74);
   await expect(page.locator('#now')).toContainText('地球出発');
+  // 終わりの画面から場面を選ぶと、そこから再生が続く
+  await page.evaluate(() => (window as any).__app.seek(540));
+  await expect(page.locator('#outro')).toBeVisible({ timeout: 60_000 });
+  await page.locator('#pick').click();
+  await page.locator('#scenelist button', { hasText: '地球周回軌道' }).click();
+  await expect(page.locator('#outro')).toBeHidden();
+  expect(await page.evaluate(() => (window as any).__app.playing)).toBe(true);
   expect(errors).toEqual([]);
 });
 
