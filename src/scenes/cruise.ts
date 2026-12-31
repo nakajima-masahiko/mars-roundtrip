@@ -32,7 +32,7 @@ class SystemMap {
   private bodies: Body[] = [];
   private path!: Ribbon;
   private readonly marker: THREE.Mesh;
-  private readonly shipTag = new Tag('かなた', 0.044, '#ffb58f', true);
+  private readonly shipTag = new Tag('かなた', 0.044, '#ffb58f', 'below');
   private readonly goalTag = new Tag('到着する場所', 0.036, '#ffb58f');
   private readonly goal = new THREE.Vector3();
   private readonly sunLight = new THREE.PointLight(0xfff1de, 3.2, 0, 0);
@@ -58,7 +58,7 @@ class SystemMap {
       const from = -period, to = TRANSIT_DAYS + 5;
       for (let i = 0; i <= n; i++) pts.push(place(planetPosition(name, jdAt(from + ((to - from) * i) / n))));
       const orbit = new Ribbon(pts, color, 2.6, { trail: 0.92, ahead: 0.35 });
-      const tag = new Tag(title, 0.04);
+      const tag = new Tag(title, 0.04, '#f4efe9', name === 'earth' ? 'left' : name === 'mars' ? 'right' : 'above');
       scene.add(mesh, orbit.mesh, tag.sprite);
       this.bodies.push({ name, mesh, orbit, period, tag });
     }
@@ -77,7 +77,7 @@ class SystemMap {
       place(planetPosition(b.name, jd), b.mesh.position);
       b.mesh.rotation.y = day * 0.9;
       b.orbit.head.value = (day + b.period) / (TRANSIT_DAYS + 5 + b.period);
-      b.tag.sprite.position.copy(b.mesh.position).y += 6;
+      b.tag.sprite.position.copy(b.mesh.position);
       b.tag.opacity = smooth(t, 0.8, 2);
     }
     this.path.head.value = day / DAYS.arriveMars;
@@ -88,12 +88,13 @@ class SystemMap {
     this.goalTag.opacity = smooth(t, 7, 9);
 
     const u = ease(ramp(t, 0, 30));
-    const az = lerp(-0.35, 0.62, u), el = lerp(1.12, 0.62, u), d = lerp(420, 285, u);
+    const az = lerp(-0.35, 0.62, u), el = lerp(1.2, 0.8, u), d = lerp(450, 365, u);
     s.position.set(Math.sin(az) * Math.cos(el) * d, Math.sin(el) * d, Math.cos(az) * Math.cos(el) * d);
-    s.target.set(lerp(0, 14, u), 0, lerp(0, 6, u));
+    s.target.set(lerp(0, 8, u), 0, lerp(0, 4, u));
     s.fov = 42;
+    s.dolly = true;
     s.near = 1;
-    s.far = 5000;
+    s.far = 9000;
     s.exposure = 1;
     s.bloom = 0.4;
     s.pitch = [-1.4, 1.5];
@@ -169,6 +170,7 @@ export class CruiseScene extends SpaceScene {
     const s = this.shot;
     s.fade = Math.max(smooth(1.4 - t, 0, 1.4), smooth(t, 29.2, 30) * (1 - smooth(t, 30, 31)), smooth(t, 44.2, 45) * (1 - smooth(t, 45, 46.2)), 1 - Math.min(1, Math.abs(t - 57) / 0.7), smooth(t, 69, 70));
     s.note = undefined;
+    s.dolly = false;
     s.up.set(0, 1, 0);
     s.pitch = [-1.2, 1.2];
     s.control = 'orbit';

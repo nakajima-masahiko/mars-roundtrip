@@ -30,6 +30,8 @@ export interface SurfaceInput {
   sunLight: N;
   sunAt: (heightKm: N, mu: N) => N;
   skyLight: N;
+  /** 地表からカメラまでに光が通り抜ける割合 */
+  through: N;
   /** カメラから地表までの距離（惑星半径を1とする） */
   dist: N;
   /** 立体地形から来る法線。ないときは球の法線を使う */
@@ -121,7 +123,7 @@ export class Planet {
       const alpha = float(1).sub(T.dot(vec3(0.3, 0.5, 0.2))).toVar();
 
       If(hit, () => {
-        col.addAssign(this.shadeGround(q, uv, gx, gy, sun, rd, tg).mul(T));
+        col.addAssign(this.shadeGround(q, uv, gx, gy, sun, rd, tg, T).mul(T));
         alpha.assign(1);
       });
       return vec4(col, alpha);
@@ -180,14 +182,14 @@ export class Planet {
     return { inscatter, depth };
   }
 
-  private shadeGround(q: N, uv: N, dx: N, dy: N, sun: N, rd: N, dist: N, normal?: N): N {
+  private shadeGround(q: N, uv: N, dx: N, dy: N, sun: N, rd: N, dist: N, through: N, normal?: N): N {
     const { spec, sunAt } = this;
     const muS = q.dot(sun);
     const sunLight = sunAt(float(0.01), muS).mul(this.sunIntensity).toVar();
     const air = spec.rayleigh.map((r, i) => (spec.rayleigh[2] > 1e-3 ? r / spec.rayleigh[2] : 0) + (spec.mieScatter[i]! / spec.mieScatter[0]) * 0.35) as [number, number, number];
     const skyLight = smoothstep(-0.12, 0.5, muS).mul(this.sunIntensity).mul(0.06).mul(vec3(...air));
     return this.surface({
-      p: q, uv, dx, dy, sun, view: rd.negate(), sunLight, sunAt: (h, m) => sunAt(h, m).mul(this.sunIntensity), skyLight, dist, normal,
+      p: q, uv, dx, dy, sun, view: rd.negate(), sunLight, sunAt: (h, m) => sunAt(h, m).mul(this.sunIntensity), skyLight, dist, through, normal,
     });
   }
 
@@ -211,8 +213,9 @@ export class Planet {
       const top = 1 + this.spec.top / this.spec.radius;
       const t0: N = b.negate().sub(b.mul(b).sub(ro.dot(ro)).add(top * top).max(0).sqrt()).max(0).toVar();
       const { inscatter, depth } = this.integrate(ro, rd, this.sunLocal, t0, dist.sub(t0).max(0), bool(true));
-      const s: N = this.shadeGround(q, uv, gx, gy, this.sunLocal, rd, dist, nrm.normalize());
-      return vec4(inscatter.mul(this.sunIntensity).add(s.mul(depth.negate().exp())), 1);
+      const T: N = depth.negate().exp().toVar();
+      const s: N = this.shadeGround(q, uv, gx, gy, this.sunLocal, rd, dist, T, nrm.normalize());
+      return vec4(inscatter.mul(this.sunIntensity).add(s.mul(T)), 1);
     })();
     return mat;
   }
@@ -239,7 +242,7 @@ export function createEarth(day: THREE.Texture, mask: THREE.Texture, steps: numb
   const planet: Planet = new Planet({
     spec: EARTH_ATMOSPHERE,
     steps,
-    surface: ({ p, uv, dx, dy, sun, view, sunLight, sunAt, skyLight, dist }) => {
+    surface: ({ p, uv, dx, dy, sun, view, sunLight, sunAt, skyLight, dist, through }) => {
       const tex = (t: THREE.Texture, at: N) => (texture(t, at) as N).grad(dx, dy);
       const drift = vec2(planet.time.mul(0.00002), 0);
       const base = tex(day, uv).rgb.toVar();
@@ -305,7 +308,9 @@ export function createEarth(day: THREE.Texture, mask: THREE.Texture, steps: numb
       const cl = cloudLight.mul(smoothstep(-0.04, 0.45, mu).mul(0.85).add(mu.max(0).mul(0.25))).mul(slope).add(skyLight.mul(1.4)).div(PI).mul(0.98);
       // 月明かりでうっすら見える夜の地表と雲
       const moonlit = mix(albedo.mul(1.2), vec3(0.75), cloud).mul(vec3(0.011, 0.016, 0.026)).mul(night);
-      return mix(ground, cl, cloud.mul(0.96)).add(moonlit);
+      // 雲は空気の濃い層より上にあるので、かすみや赤みを受けにくい
+      const clear = through.max(0.05).pow(-0.6);
+      return mix(ground, cl.mul(clear), cloud.mul(0.96)).add(moonlit);
     },
   });
   return planet;

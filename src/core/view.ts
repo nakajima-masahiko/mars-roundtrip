@@ -94,8 +94,10 @@ export class ViewControl {
     // 縦長の画面では、左右が切れないように画角を広げる
     const wide = 1.5;
     let fov = shot.fov;
-    if (aspect < wide) {
-      const h = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * lerp(aspect, wide, 0.62);
+    let back = 1;
+    if (aspect < wide && shot.dolly) back = Math.max(1, (wide / aspect) * 0.76);
+    else if (aspect < wide) {
+      const h = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * lerp(aspect, wide, shot.floor ? 0.4 : 0.55);
       fov = THREE.MathUtils.radToDeg(2 * Math.atan(h / aspect));
     }
 
@@ -110,7 +112,7 @@ export class ViewControl {
     if (shot.control === 'orbit') {
       s.theta += this.yaw;
       s.phi = clamp(s.phi - this.pitch, 0.02, Math.PI - 0.02);
-      s.radius *= this.zoom;
+      s.radius *= this.zoom * back;
       camera.position.setFromSpherical(s).applyQuaternion(q.invert()).add(target);
       if (shot.floor) {
         const f = shot.floor(camera.position.x, camera.position.z);
