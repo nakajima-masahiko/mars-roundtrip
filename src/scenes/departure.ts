@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import type { Ground, Walk } from '../core/walk';
 import { MOON } from '../orbit/constants';
 import { breathe, curve, ease, lerp, ramp, smooth, track } from '../core/math';
 import { Plume } from '../objects/effects';
@@ -92,6 +93,27 @@ export class DepartureScene extends SpaceScene {
     s.fov = 52;
     s.exposure = 1;
     s.bloom = 0.22;
+    return s;
+  }
+
+  /** 重さのない所には、足場も壁の地図もいらない */
+  ground(): Promise<Ground> {
+    return Promise.resolve({ height: () => 0, solid: () => false });
+  }
+
+  /** 漂う人の目から見た、船の芯の通路 */
+  roam(w: Walk): Shot {
+    // 浮いているものは、行きつ戻りつ、ゆっくり漂う
+    const s = this.update(22 + 3.5 - 3.2 * Math.cos(w.clock * 0.16)), flat = Math.cos(w.pitch);
+    w.people = this.hub.people;
+    s.cut = 93;
+    s.up.set(0.05 * Math.sin(w.clock * 0.21), 1, 0).normalize();
+    s.position.set(w.x, w.y + 0.012 * Math.sin(w.clock * 0.7), w.z);
+    s.target.set(-Math.sin(w.yaw) * flat, Math.sin(w.pitch), -Math.cos(w.yaw) * flat).add(s.position);
+    s.fov = 60;
+    s.breadth = 0.3;
+    s.fade = w.dim * w.dim * (3 - 2 * w.dim);
+    w.sight = null;
     return s;
   }
 

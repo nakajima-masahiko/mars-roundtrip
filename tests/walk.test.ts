@@ -95,4 +95,38 @@ describe('基地を歩く', () => {
     expect(Math.hypot(w.drone.x, w.drone.z)).toBeLessThanOrEqual(520.01);
     expect(w.drone.up).toBe(3);
   });
+
+  it('重さのない通路では、手を離しても流れ、壁の外へは出ない', () => {
+    const w = new Walk();
+    w.site = 'departure';
+    w.place(0, -3, Math.PI, true);
+    w.input.y = 1;
+    run(w, 1);
+    w.input.y = 0;
+    const from = w.z;
+    run(w, 1);
+    expect(w.z).toBeGreaterThan(from + 0.4);
+    w.pitch = 0.8;
+    w.yaw = 2;
+    w.input.y = 1;
+    for (let i = 0; i < 1200; i++) {
+      w.step(1 / 60);
+      expect(Math.max(Math.abs(w.x), Math.abs(w.y))).toBeLessThanOrEqual(0.82);
+      expect(w.z).toBeLessThanOrEqual(2.9);
+    }
+  });
+
+  it('船の外を飛んでも、船体にはめり込まない', () => {
+    const w = new Walk();
+    w.site = 'eva';
+    w.clear = (x, y, z) => Math.hypot(x, y, z) - 10;
+    w.place(0.5, 40, 0);
+    w.input.y = 1;
+    for (let i = 0; i < 900; i++) {
+      w.step(1 / 60);
+      expect(Math.hypot(w.x, w.y, w.z)).toBeGreaterThan(9.7);
+    }
+    // 表面に沿って、向こう側へ抜けていく
+    expect(w.z).toBeLessThan(0);
+  });
 });

@@ -53,6 +53,8 @@ export class UI {
     $('tilt').innerHTML = `${ICON.tilt}<span>傾けて見回す</span>`;
     $('visit').innerHTML = `${ICON.visit}<span></span>`;
     $('visit').addEventListener('click', () => void this.goWalking(this.near));
+    $('floatship').addEventListener('click', () => void this.goWalking('departure'));
+    $('evaship').addEventListener('click', () => void this.goWalking('eva'));
     $('walkship').addEventListener('click', () => void this.goWalking('cruise'));
     $('tilt').addEventListener('click', () => void this.tilt());
     this.segments = CHAPTERS.map((c) => {
@@ -363,9 +365,9 @@ export class UI {
     $('recenter').hidden = !app.view.moved;
     $('tilt').hidden = !Tilt.available || app.playing || app.waiting || ended;
     $('photo').hidden = app.playing || app.waiting || ended;
-    if (p.chapter.id === 'stay' || p.chapter.id === 'cruise') {
+    if (p.chapter.id === 'stay' || p.chapter.id === 'cruise' || p.chapter.id === 'departure') {
       this.near = p.chapter.id;
-      const name = this.near === 'stay' ? '基地を歩く' : '船内を歩く', label = $('visit').querySelector('span')!;
+      const name = { stay: '基地を歩く', cruise: '船内を歩く', departure: '船内を漂う' }[this.near], label = $('visit').querySelector('span')!;
       if (label.textContent !== name) label.textContent = name;
     }
     $('visit').hidden = p.chapter.id !== this.near || app.playing || app.waiting || ended;

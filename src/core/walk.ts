@@ -29,11 +29,16 @@ export class Walk {
   /** 端末の傾きで向いている分。進む向きに足す */
   lean = 0;
   /** 歩いている場面 */
-  site: 'stay' | 'cruise' = 'stay';
+  site: 'stay' | 'cruise' | 'departure' | 'eva' = 'stay';
+  /** 重さのない所での、高さと上下の速さ */
+  y = 0;
+  private rise = 0;
   hour: Hour = 'morning';
   indoors = false;
   /** 基地の談話室の中にいるか */
   room = false;
+  /** 歩くときの頭の上下（m）。動きを減らす設定では 0 */
+  bob = 0.035;
   /** 場所や時刻を移った直後の暗さ */
   dim = 1;
   clock = 0;
@@ -52,7 +57,7 @@ export class Walk {
   /** 正面に見えている、空のもの */
   sight: 'earth' | 'sun' | null = null;
   /** 車がよけるべき人の居場所 */
-  people: readonly (readonly [number, number])[] = [];
+  people: readonly (readonly [x: number, z: number, y?: number])[] = [];
   /** 運転中に、車の向きからどれだけ横を見ているか */
   look = 0;
   private rest = 0;
@@ -62,6 +67,7 @@ export class Walk {
   private stride = 0;
 
   place(x: number, z: number, yaw: number, indoors = false, room = false): void {
+    this.y = this.rise = 0;
     Object.assign(this, { x, z, yaw, indoors, room, pitch: 0, lift: 0, vx: 0, vz: 0, vy: 0, dim: 1, seat: null });
   }
 
@@ -102,7 +108,7 @@ export class Walk {
 
   get eye(): number {
     const h = this.ground?.height(this.x, this.z) ?? 0;
-    return h + EYE + this.lift + 0.035 * Math.abs(Math.sin(this.stride));
+    return h + EYE + this.lift + this.bob * Math.abs(Math.sin(this.stride));
   }
 
   step(dt: number): void {
@@ -110,6 +116,8 @@ export class Walk {
     this.dim = Math.max(0, this.dim - dt / 0.7);
     if (this.seat) return this.ride(dt);
     this.yaw += this.input.turn * dt * 1.6;
+    if (this.site === 'departure') return this.drift(dt);
+    if (this.site === 'eva') return this.soar(dt);
     const n = Math.max(1, Math.hypot(this.input.x, this.input.y));
     const speed = this.indoors ? (this.site === 'cruise' ? 1.8 : 1.1) : this.input.run ? 5.6 : 2.6;
     const a = this.yaw + this.lean, right = (this.input.x / n) * speed, ahead = (this.input.y / n) * speed;
@@ -135,6 +143,59 @@ export class Walk {
       else this.stride += (Math.round(this.stride / Math.PI) * Math.PI - this.stride) * (1 - Math.exp(-dt * 6));
     }
   }
+
+  /** 重さのない通路を漂う。見ているほうへ進み、手を離しても流れ続け、壁でゆっくり跳ね返る */
+  private drift(dt: number): void {
+    const a = this.yaw + this.lean, push = 1.5 * dt, flat = Math.cos(this.pitch) * this.input.y;
+    this.vx += (Math.cos(a) * this.input.x - Math.sin(a) * flat) * push;
+    this.vz += (-Math.sin(a) * this.input.x - Math.cos(a) * flat) * push;
+    this.rise += (Math.sin(this.pitch) * this.input.y + this.input.lift) * push;
+    const busy = Math.hypot(this.input.x, this.input.y, this.input.lift) > 0.05;
+    const v = Math.hypot(this.vx, this.vz, this.rise), k = Math.exp(-dt * (busy ? 0.5 : 0.22)) * Math.min(1, 1.3 / Math.max(v, 1e-6));
+    const go = (p: number, speed: number, lo: number, hi: number): [number, number] => {
+      const n = p + speed * k * dt;
+      return n < lo || n > hi ? [clamp(n, lo, hi), -speed * k * 0.35] : [n, speed * k];
+    };
+    [this.x, this.vx] = go(this.x, this.vx, -0.82, 0.82);
+    [this.y, this.rise] = go(this.y, this.rise, -0.82, 0.82);
+    [this.z, this.vz] = go(this.z, this.vz, -4.1, 2.9);
+    // 人の体からは、そっと押し返される
+    for (const [px, pz, py = 0] of this.people) {
+      const dx = this.x - px, dy = this.y - py, dz = this.z - pz, d = Math.hypot(dx, dy, dz);
+      if (d > 0.55 || d < 1e-4) continue;
+      const f = ((0.55 - d) / d) * 5 * dt;
+      this.vx += dx * f;
+      this.rise += dy * f;
+      this.vz += dz * f;
+    }
+  }
+
+  /** 船の外を、背中の噴射で飛ぶ。clear は船体までのすき間（m） */
+  private soar(dt: number): void {
+    const a = this.yaw + this.lean, flat = Math.cos(this.pitch) * this.input.y;
+    const top = 15, k = 1 - Math.exp(-dt * (Math.hypot(this.input.x, this.input.y, this.input.lift) > 0.05 ? 0.9 : 0.5));
+    this.vx += ((Math.cos(a) * this.input.x - Math.sin(a) * flat) * top - this.vx) * k;
+    this.vz += ((-Math.sin(a) * this.input.x - Math.cos(a) * flat) * top - this.vz) * k;
+    this.rise += ((Math.sin(this.pitch) * this.input.y + this.input.lift) * top - this.rise) * k;
+    this.x += this.vx * dt;
+    this.y += this.rise * dt;
+    this.z += this.vz * dt;
+    // 船体に近づきすぎたら、表面に沿って押し戻す
+    const gap = this.clear(this.x, this.y, this.z);
+    if (gap < 0) {
+      const e = 0.05, nx = (this.clear(this.x + e, this.y, this.z) - gap) / e, ny = (this.clear(this.x, this.y + e, this.z) - gap) / e, nz = (this.clear(this.x, this.y, this.z + e) - gap) / e;
+      const l = Math.hypot(nx, ny, nz) || 1, into = Math.min(0, (this.vx * nx + this.rise * ny + this.vz * nz) / l);
+      this.x -= (nx / l) * gap;
+      this.y -= (ny / l) * gap;
+      this.z -= (nz / l) * gap;
+      this.vx -= (nx / l) * into;
+      this.rise -= (ny / l) * into;
+      this.vz -= (nz / l) * into;
+    }
+  }
+
+  /** 船体の近くと、遠くへ行きすぎる所で負になる距離 */
+  clear: (x: number, y: number, z: number) => number = () => 1;
 
   private ride(dt: number): void {
     const { input: i, ground: g } = this, r = this[this.craft];

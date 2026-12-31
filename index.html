@@ -81,8 +81,13 @@
   <form method="dialog"><button aria-label="閉じる">閉じる</button></form>
   <h2 id="scenestitle">場面を選ぶ</h2>
   <details id="story"><summary>いまの場面のはなし</summary><div></div></details>
-  <button id="walk" type="button"><b>火星の基地を歩く</b><span>自分の足で、好きな場所を見て回る</span></button>
-  <button id="walkship" type="button"><b>「かなた」の船内を歩く</b><span>回る居住区の、弧を描く床に立つ</span></button>
+  <h3 id="roamtitle">自分で見て回る</h3>
+  <div id="roams">
+    <button id="walk" type="button">火星の基地を歩く</button>
+    <button id="walkship" type="button">船の居住区を歩く</button>
+    <button id="floatship" type="button">重さのない船内を漂う</button>
+    <button id="evaship" type="button">船の外を飛ぶ</button>
+  </div>
   <ol id="scenelist"></ol>
 </dialog>
 
@@ -100,7 +105,7 @@
     <li>ドラッグで視点を回す。ホイールかピンチで近づく</li>
     <li>スマートフォンでは、一時停止して「傾けて見回す」を押すと、端末の向きに合わせて視点が動く</li>
     <li>下の場面名を押すと、見たい場面を選べる</li>
-    <li>場面の一覧から、火星の基地と「かなた」の船内を自分の足で見て回れる</li>
+    <li>場面の一覧から、火星の基地と、「かなた」の中や外を自分で見て回れる</li>
     <li>スペース: 再生と一時停止</li>
     <li>← →: 5秒移動。Shift を押しながらで場面を移動</li>
     <li>W A S D: 視点を回す。H: 画面の表示を消す。M: 音</li>

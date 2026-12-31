@@ -8,7 +8,7 @@ import { Berth, PORTHOLE } from '../objects/berth';
 import { createCrew, type Crew } from '../objects/crew';
 import { createHabitat, FLOOR, SEATS, SPAN, TREADMILL } from '../objects/habitat';
 import { Tag } from '../objects/label';
-import { RING_SPEED } from '../objects/ship';
+import { RING_RADIUS, RING_SPEED, RING_Z } from '../objects/ship';
 import { StarSky } from '../objects/stars';
 import { Footing } from '../objects/footing';
 import { SystemMap } from '../objects/systemmap';
@@ -25,6 +25,13 @@ function stand(g: THREE.Object3D, a: number, z: number, turn: number): void {
 }
 
 const GALAXY = galaxyTilt(new THREE.Vector3(0.12, -0.16, -1), new THREE.Vector3(0.55, 1, 0));
+
+/** 「かなた」の外側までのすき間。芯の筒、居住区の輪、行ける範囲の球の、いちばん近いもの */
+function hull(x: number, y: number, z: number): number {
+  const r = Math.hypot(x, y), end = Math.max(0, z - 80, -72 - z);
+  const core = Math.hypot(Math.max(0, r - (z < 12 ? 15 : 8.5)), end) || r - (z < 12 ? 15 : 8.5);
+  return Math.min(core, Math.hypot(r - RING_RADIUS, z - RING_Z) - 6.5, 260 - Math.hypot(r, z));
+}
 
 /** 地図から、船外の乗員へ切り替える時刻 */
 const EVA = 23.5;
@@ -208,8 +215,28 @@ export class CruiseScene extends SpaceScene {
     return { height: () => 0, solid: (x, z, r) => map.solid(x, z, r) || crew.some(([a, b]) => Math.hypot(a * FLOOR - x, b - z) < 0.5) };
   }
 
+  /** 船の外を飛ぶ人の目 */
+  private spacewalk(w: Walk): Shot {
+    const s = this.update(62, 180), flat = Math.cos(w.pitch);
+    w.clear = hull;
+    this.ship.setTime(w.clock + 60);
+    this.earthTag.opacity = 1;
+    s.cut = 94;
+    s.control = 'look';
+    s.position.set(w.x, w.y, w.z);
+    s.target.set(-Math.sin(w.yaw) * flat, Math.sin(w.pitch), -Math.cos(w.yaw) * flat).add(s.position);
+    s.breadth = 0.3;
+    s.fov = 60;
+    s.near = 0.4;
+    s.pitch = [-1.3, 1.4];
+    s.fade = w.dim * w.dim * (3 - 2 * w.dim);
+    w.sight = null;
+    return s;
+  }
+
   /** 歩く人の目から見た居住区 */
   roam(w: Walk): Shot {
+    if (w.site === 'eva') return this.spacewalk(w);
     const s = this.update(37, 300), c = w.clock;
     // 通路の乗員は、端まで行くと引き返す
     const lap = (c * 0.026) % 1.6, out = lap < 0.8;
