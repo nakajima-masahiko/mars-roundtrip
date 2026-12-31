@@ -86,7 +86,7 @@ function drawing(kind: 0 | 1 | 2): THREE.CanvasTexture {
 export class Berth {
   readonly group = new THREE.Group();
   private crew!: Crew;
-  private readonly glow = new THREE.PointLight(0xa8d0ff, 0.3, 2.2, 1.6);
+  private readonly glow = new THREE.PointLight(0xc4dcff, 0.09, 1.6, 1.6);
 
   static async create(): Promise<Berth> {
     const b = new Berth();
@@ -102,7 +102,7 @@ export class Berth {
     k.add('dark', new RoundedBoxGeometry(0.25, 0.012, 0.18, 2, 0.005));
     k.box('window', 0.225, 0.004, 0.155, { at: [0, 0.007, 0] });
     const pad = k.build(false);
-    pad.position.set(-0.17, -0.29, 0.07);
+    pad.position.set(-0.135, -0.29, 0.07);
     pad.rotation.set(1.1, 0, 0);
     b.crew.hand.add(pad);
     b.glow.position.set(-0.17, -0.2, 0.25);
@@ -170,8 +170,8 @@ export class Berth {
       this.group.add(m);
     }
     const lamp = new THREE.PointLight(0xffbe80, 1.5, 4.2, 1.5);
-    lamp.position.set(X - 0.5, 1.6, FRONT - 0.24);
-    const fill = new THREE.PointLight(0x86a4d0, 0.5, 5, 1.3);
+    lamp.position.set(X - 0.62, 1.62, FRONT - 0.72);
+    const fill = new THREE.PointLight(0xa8a8b8, 0.7, 5, 1.3);
     fill.position.set(-0.5, 1.6, -0.9);
     this.group.add(lamp, fill);
   }
