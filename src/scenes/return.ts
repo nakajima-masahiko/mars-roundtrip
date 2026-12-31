@@ -1,8 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
 import { Cupola } from '../objects/cupola';
+import { createCrew, type Crew } from '../objects/crew';
 import { EntryGlow, Particles } from '../objects/effects';
 import { environment } from '../objects/env';
+import { Gulls } from '../objects/gulls';
 import { EarthSea, waveHeight, waveNormal } from '../objects/ocean';
 import { createEarth, groundTrack, type Planet } from '../objects/planet';
 import { StarSky } from '../objects/stars';
@@ -36,7 +38,11 @@ export class ReturnScene extends SpaceScene {
   private chutes!: ReturnType<typeof createParachutes>;
   private splash!: Particles;
   private recovery!: THREE.Group;
-  private tender!: THREE.Group;
+  private tender!: ReturnType<typeof createTender>;
+  private greeter!: Crew;
+  private hatch!: THREE.Group;
+  private lid!: THREE.Group;
+  private gulls!: Gulls;
   private readonly seaSun = new THREE.DirectionalLight(0xffc890, 3.2);
   private atSea = false;
 
@@ -86,6 +92,30 @@ export class ReturnScene extends SpaceScene {
     c.rotation.x = Math.PI / 2;
     this.seaCapsule.add(c);
     await breathe();
+    // 頭頂のハッチと、そこから身を乗り出す乗員
+    this.greeter = createCrew({ suit: 0xd8622c, trim: 0xe8e4da, skin: 0xe0b290, hair: 0x2a1a12, long: true });
+    this.greeter.group.children[1]!.visible = false;
+    this.hatch = new THREE.Group();
+    const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.02, 32), new THREE.MeshStandardNodeMaterial({ color: 0x0c0d0f, roughness: 0.9 }));
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.05, 10, 36), new THREE.MeshStandardNodeMaterial({ color: 0x6d7074, roughness: 0.4, metalness: 0.6 }));
+    rim.rotation.x = Math.PI / 2;
+    this.lid = new THREE.Group();
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.09, 32), new THREE.MeshStandardNodeMaterial({ color: 0xc9c6be, roughness: 0.5 }));
+    lid.position.set(0, 0.04, 0.55);
+    lid.castShadow = true;
+    this.lid.add(lid);
+    this.lid.position.set(0, 0.04, -0.55);
+    this.hatch.add(hole, rim, this.lid);
+    this.hatch.position.y = 3.31;
+    this.seaCapsule.add(this.greeter.group, this.hatch);
+    this.gulls = new Gulls([
+      { radius: 11, height: 8.6, speed: 6.2, phase: 0.4, x: -6, z: 14, beat: 13.1 },
+      { radius: 15, height: 11.2, speed: 7, phase: 2.3, x: 2, z: 20, beat: 12.2 },
+      { radius: 9, height: 6.4, speed: -5.6, phase: 4.1, x: -12, z: 10, beat: 14.3 },
+      { radius: 20, height: 13.5, speed: 7.6, phase: 5.2, x: -8, z: 34, beat: 11.7 },
+      { radius: 24, height: 10, speed: -7.2, phase: 1.2, x: 14, z: 40, beat: 12.9 },
+    ]);
+    await breathe();
     this.chutes = createParachutes();
     await breathe();
     this.recovery = createRecoveryShip();
@@ -112,7 +142,7 @@ export class ReturnScene extends SpaceScene {
     s.shadow.mapSize.setScalar(1024);
     Object.assign(s.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 200 });
     s.shadow.normalBias = 0.03;
-    this.surface.add(this.sea.group, this.seaCapsule, this.chutes.group, this.splash.mesh, this.recovery, this.tender, s, s.target);
+    this.surface.add(this.sea.group, this.seaCapsule, this.chutes.group, this.splash.mesh, this.recovery, this.tender.group, this.gulls.group, s, s.target);
     this.surface.environment = environment(renderer, {
       sun: new THREE.Vector3(-0.5, 0.2, 0.85), sunPower: 0, space: [0.36, 0.42, 0.55], sunColor: [1, 0.6, 0.35], planet: new THREE.Vector3(0, -1, 0), planetEdge: 0.02, planetColor: [0.05, 0.09, 0.12],
     });
@@ -274,7 +304,20 @@ export class ReturnScene extends SpaceScene {
     const speed = ahead.length() / 0.1;
     if (speed < 0.05) ahead.copy(run(88.4)).sub(run(88.3));
     ahead.normalize();
-    const boat = this.tender;
+    const boat = this.tender.group;
+    // ハッチが開き、乗員が顔を出して手を振る。小舟の上からも振り返す
+    const rise = ease(ramp(t, 77, 80));
+    this.hatch.visible = t > SPLASH;
+    this.hatch.rotation.y = 1.15;
+    this.lid.rotation.x = -1.95 * ease(ramp(t, 74.5, 77));
+    const g = this.greeter;
+    g.group.visible = t > 76.5;
+    g.group.position.set(0, lerp(1.2, 2.34, rise), 0);
+    g.group.rotation.y = lerp(2.3, 2.75, ramp(t, 79, 84)) - c.rotation.y;
+    g.wave(t, smooth(t, 80, 81.2));
+    this.tender.crew[1]!.wave(t * 0.93 + 1, smooth(t, 81.5, 82.6));
+    this.gulls.group.visible = t > 64;
+    this.gulls.setTime(t);
     boat.visible = t > 67;
     boat.position.set(at.x, waveHeight(at.x, at.z, t) - 0.14 + Math.min(0.2, speed * 0.015), at.z);
     boat.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), waveNormal(at.x, at.z, t).lerp(new THREE.Vector3(0, 1, 0), 0.35).normalize())
@@ -306,7 +349,7 @@ export class ReturnScene extends SpaceScene {
       // 着水の瞬間に視線が急に止まらないように、水面の近くで追う速さをゆるめる
       const h = down ? fall * 9.5 : 0;
       const follow = (h * h) / (h + 12);
-      const near = 1 - 0.56 * ease(ramp(t, 63, 71));
+      const near = 1 - 0.56 * ease(ramp(t, 63, 71)) - 0.18 * ease(ramp(t, 74, 88));
       s.position.set(lerp(20, 26, u) * near, 0, lerp(-54, -74, u) * near);
       s.position.y = waveHeight(s.position.x, s.position.z, t) * 0.55 + lerp(2.4, 5.2, u);
       s.target.set(lerp(0, -4, u), 1.6 + follow * 0.62 + 4 * (1 - ramp(t, 63, 69)), 0);

@@ -21,6 +21,8 @@ export interface Crew {
   tend(t: number): void;
   /** 食卓につく。sip が 1 で、右手の器を口へ運ぶ */
   dine(t: number, sip: number): void;
+  /** 右手を高く上げて振る。amount が 0 で、手を縁に置く */
+  wave(t: number, amount: number): void;
   /** 走る */
   run(phase: number): void;
   /** 右手。持ち物をここへ付ける */
@@ -147,6 +149,14 @@ export function createCrew(look: CrewLook): Crew {
       set(0, -1.55, 1.42, -0.5 - 0.22 * talk + 0.05 * Math.sin(t * 3.1) * talk, -1.1 - 0.5 * talk + 0.08 * Math.sin(t * 2.3) * talk, 0.1);
       set(1, -1.55, 1.36, -0.55 - 0.45 * sip, -1.05 - 1.02 * sip, 0.06 - 0.16 * sip);
       neck.rotation.set(0.05 - 0.14 * sip + 0.04 * Math.sin(t * 1.3) * talk, 0.08 * Math.sin(t * 0.37), 0);
+    },
+    wave(t, k) {
+      hips.position.set(0, 0, 0);
+      hips.rotation.set(0.04, 0.05 * Math.sin(t * 0.9), 0.03 * Math.sin(t * 4.2) * k);
+      set(0, 0, 0.04, -0.5, -0.9, 0.35);
+      set(1, 0, 0.04, -0.5 - 2.35 * k, -0.9 + 0.65 * k, 0.35);
+      arms[1]![0].rotation.z = 0.35 + k * (0.1 + 0.32 * Math.sin(t * 4.2));
+      neck.rotation.set(-0.06 * k, 0.1 * Math.sin(t * 0.6), 0);
     },
     run(p) {
       for (const i of [0, 1]) {
