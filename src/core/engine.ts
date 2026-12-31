@@ -69,9 +69,15 @@ export class Engine {
 
   resize(width: number, height: number): void {
     const max = Math.min(devicePixelRatio || 1, this.quality.maxPixelRatio);
-    if (this.ratio > max || this.settle === 0) this.ratio = max;
+    if (this.settle === 0) this.ratio = this.quality.startPixelRatio;
+    this.ratio = Math.min(this.ratio, max);
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(width, height, false);
+  }
+
+  /** いまの画素の倍率 */
+  get detail(): number {
+    return this.ratio;
   }
 
   /** 実測のフレーム時間に合わせて解像度を調整する。変えたら true */

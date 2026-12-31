@@ -16,6 +16,8 @@ export class App {
   onFrame: (p: TourPoint, day: number, shot: Shot | null, scene: TourScene | null) => void = () => {};
   onError: (e: unknown) => void = () => {};
   private scenes = new Map<SceneId, { promise: Promise<TourScene>; ready?: TourScene }>();
+  /** 再生中のフレーム時間の平均（ミリ秒） */
+  frameMs = 0;
   private last = 0;
   private clock = 0;
   private manual = false;
@@ -86,6 +88,7 @@ export class App {
     this.drawn = key;
     if (this.still > 6) return this.idleFrame();
     if (!document.hidden && this.engine.adapt(ms)) this.resize();
+    if (this.playing && !this.waiting && ms < 400) this.frameMs += (ms - this.frameMs) * (this.frameMs ? 0.03 : 1);
     if (this.playing && !this.waiting) this.seek(this.time + dt * this.speed);
     if (this.time >= DURATION) this.playing = false;
     this.draw(dt);
@@ -137,7 +140,8 @@ export class App {
     this.seek(t);
     await this.prepare(locate(this.time).chapter.id);
     this.view.reset();
-    if (!this.manual) for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+    // 光の値は、画面の更新が1回進むごとに1度だけ反映される。待たずに続けて撮ると、前の時刻の光が残る
+    for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
   }
 
   /** いまの画面を画像にする（描画と同じ処理の中で読み出す） */

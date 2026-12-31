@@ -128,8 +128,8 @@ export class EarthSea {
       sz.addAssign(mx_noise_float(q1.add(17)).mul(0.16).add(mx_noise_float(q2.add(31)).mul(0.11)).mul(near.mul(0.85).add(0.15)));
       const q3: N = vec3(flat.mul(8.3).add(vec2(T.mul(0.9), T.mul(0.6))), T.mul(1.6));
       const close: N = smoothstep(70, 4, dist);
-      sx.addAssign(mx_noise_float(q3).mul(0.09).mul(close));
-      sz.addAssign(mx_noise_float(q3.add(43)).mul(0.09).mul(close));
+      sx.addAssign(mx_noise_float(q3).mul(0.13).mul(close));
+      sz.addAssign(mx_noise_float(q3.add(43)).mul(0.13).mul(close));
       // 遠くの海面は、大きさの違う不規則なうねりで描く
       const wide: N = smoothstep(90, 420, dist);
       const w1: N = vec3(flat.mul(vec2(0.021, 0.034)).add(T.mul(0.05)), T.mul(0.12));

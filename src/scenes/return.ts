@@ -59,15 +59,17 @@ export class ReturnScene extends SpaceScene {
     this.chutes = createParachutes();
     this.recovery = createRecoveryShip();
     this.splash = new Particles({
-      count: Math.round(1100 * quality.density), seed: 21, color: [0.92, 0.86, 0.82], opacity: 0.42,
+      count: Math.round(1300 * quality.density), seed: 21, color: [0.92, 0.83, 0.8], opacity: 0.4,
       motion: (r: any, time: any) => {
         const t = time.sub(r.x.mul(0.35)).max(0);
         const a = r.y.mul(Math.PI * 2);
-        const v = r.z.mul(5.5).add(2.5);
+        const v = r.z.mul(5.5).add(1.2);
+        // 王冠のように立ち上がるしぶき。外へ飛ぶものほど低い
+        const up = r.w.mul(r.w).mul(9).add(4.5).mul(r.z.mul(0.45).oneMinus()).add(2);
         return {
-          position: vec3(a.cos().mul(t.mul(v).add(2.2)), t.mul(r.w.mul(8).add(3.5)).sub(t.mul(t).mul(4.9)), a.sin().mul(t.mul(v).add(2.2))),
-          size: t.mul(r.w.mul(0.75).add(0.12)).add(0.1),
-          alpha: t.smoothstep(0, 0.1).mul(t.smoothstep(2.1, 0.9)),
+          position: vec3(a.cos().mul(t.mul(v).add(2.2)), t.mul(up).sub(t.mul(t).mul(4.4)), a.sin().mul(t.mul(v).add(2.2))),
+          size: t.mul(r.x.mul(r.x).mul(0.8).add(0.05)).add(r.x.mul(0.16)).add(0.05),
+          alpha: t.smoothstep(0, 0.1).mul(t.smoothstep(2.8, 1.1)),
         };
       },
     });
@@ -195,9 +197,9 @@ export class ReturnScene extends SpaceScene {
     sea.day.value = lerp(0.12, 0.34, ramp(t, 51, 90));
     const down = t < SPLASH;
     const fall = SPLASH - t;
-    const float = waveHeight(0, 0, t) + 0.55;
+    const float = waveHeight(0, 0, t) - 0.12;
     const dip = down ? 0 : -1.5 * Math.exp(-(t - SPLASH) * 1.7) * Math.cos((t - SPLASH) * 4.4);
-    const y = down ? fall * 9.5 + waveHeight(0, 0, SPLASH) + 0.55 : float + dip;
+    const y = down ? fall * 9.5 + waveHeight(0, 0, SPLASH) - 0.12 : float + dip;
     const c = this.seaCapsule;
     c.position.set(0, y, 0);
     if (down) c.quaternion.setFromEuler(new THREE.Euler(0.09 * Math.sin(t * 1.1), 0.3 + t * 0.04, 0.07 * Math.sin(t * 0.83)));
@@ -210,7 +212,7 @@ export class ReturnScene extends SpaceScene {
     this.chutes.group.rotation.set(0.05 * Math.sin(t * 0.8) + lost * 0.35, 0, 0.06 * Math.sin(t * 0.6) + ease(lost) * 1.3);
     this.chutes.group.visible = t > 51.5 && lost < 0.98;
     this.splash.time.value = Math.max(0, t - SPLASH);
-    this.splash.mesh.visible = t > SPLASH && t < SPLASH + 3;
+    this.splash.mesh.visible = t > SPLASH && t < SPLASH + 3.4;
 
     sea.foam.value = down ? 0 : Math.exp(-(t - SPLASH) * 0.16);
     sea.foamRadius.value = 2.5 + 5.5 * (1 - Math.exp(-Math.max(0, t - SPLASH) * 0.7));
@@ -232,7 +234,7 @@ export class ReturnScene extends SpaceScene {
     s.exposure = 1.05;
     s.bloom = 0.35;
     s.floor = (x, z) => waveHeight(x, z, t) + 0.6;
-    this.readout = down ? { altitudeOf: '地球', altitudeKm: Math.max(0, y - 0.5) / 1000 } : {};
+    this.readout = down ? { altitudeOf: '地球', altitudeKm: Math.max(0, y) / 1000 } : {};
     if (t < 62) {
       s.cut = 3;
       const a = lerp(-2.3, -1.85, ramp(t, 51, 62));
@@ -242,10 +244,13 @@ export class ReturnScene extends SpaceScene {
     } else {
       s.cut = 4;
       const u = ease(ramp(t, 64, 90));
+      // 着水の瞬間に視線が急に止まらないように、水面の近くで追う速さをゆるめる
+      const h = down ? fall * 9.5 : 0;
+      const follow = (h * h) / (h + 12);
       const near = 1 - 0.56 * ease(ramp(t, 63, 71));
       s.position.set(lerp(20, 26, u) * near, 0, lerp(-54, -74, u) * near);
       s.position.y = waveHeight(s.position.x, s.position.z, t) * 0.55 + lerp(2.4, 5.2, u);
-      s.target.set(lerp(0, -4, u), 1.2 + Math.max(0, y) * 0.62 + 4 * (1 - ramp(t, 63, 69)), 0);
+      s.target.set(lerp(0, -4, u), 1.6 + follow * 0.62 + 4 * (1 - ramp(t, 63, 69)), 0);
       s.fov = lerp(50, 42, u);
     }
     return s;
