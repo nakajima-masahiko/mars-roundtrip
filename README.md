@@ -1,2 +1,36 @@
-# mars-roundtrip
-近未来火星旅行3Dシミュレーション
+# 近未来火星往復旅行
+
+2035年に地球を出発し、火星に553日滞在して2038年に帰ってくる。953日の有人往復旅行を約9分で体験する、ブラウザ用の3Dツアーです。
+
+- 公開先: https://nakajima-masahiko.github.io/mars-roundtrip/
+- 計画書: [docs/PLAN.md](docs/PLAN.md)
+- 素材の出典と利用条件: [docs/ASSETS.md](docs/ASSETS.md)
+
+## 動かす
+
+Node.js 22 以上が必要です。
+
+```sh
+npm ci
+npm run dev      # 開発用に開く
+npm test         # 軌道計算とツアー構成の検証
+npm run build    # 型の検査、公開用ファイルの作成、転送量の上限の検査
+```
+
+main ブランチに入ると GitHub Actions が GitHub Pages へ公開します。初回だけ、リポジトリの Settings > Pages で Source を「GitHub Actions」にしてください。
+
+## 開発用の指定
+
+URL の末尾につけて使います。
+
+| 指定 | 意味 |
+|---|---|
+| `?t=200` | 200秒の位置から始める |
+| `?quality=low` | 画質（`low`、`medium`、`high`） |
+| `?renderer=webgl` | WebGPU を使わず WebGL 2 で描く |
+
+`node scripts/shot.mjs <出力先> 10,50,200` で、指定した秒の画面を画像に保存できます（Playwright と、起動中の開発サーバーが必要）。
+
+## 素材を作り直す
+
+`public/assets/` の画像と標高は `scripts/assets/build_textures.py` で原本から作っています。原本の入手元は `docs/ASSETS.md` にあります。

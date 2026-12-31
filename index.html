@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>近未来火星往復旅行</title>
+<meta name="claude:search" content="2035年に地球を出発し、火星に滞在して2038年に帰ってくる有人往復旅行の3Dツアー。約9分の自動再生で、一時停止、視点の回転、タイムラインでの移動ができる。暗い宇宙を背景に、宇宙船、地球、火星、基地を写実的に描く。">
+<meta name="description" content="2035年に地球を出発し、火星に553日滞在して帰ってくる。953日の旅を9分で体験する3Dツアーです。">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%23c4623a'/><path d='M3 20a13 13 0 0 0 26-1c-6 3-18 4-26 1z' fill='%23793620'/></svg>">
+</head>
+<body>
+<canvas id="view" aria-label="3Dの場面。ドラッグで視点を回せます"></canvas>
+
+<div id="hud" class="chrome" hidden>
+  <p id="date"></p>
+  <p id="daycount"></p>
+  <dl id="readout"></dl>
+</div>
+
+<p id="note" hidden></p>
+<p id="caption" aria-live="polite"></p>
+
+<div id="bar" class="chrome" hidden>
+  <div id="chapters"></div>
+  <input id="seek" type="range" min="0" step="0.1" value="0" aria-label="再生位置">
+  <div id="controls">
+    <button id="play" type="button" aria-label="再生"></button>
+    <button id="prev" type="button" aria-label="前の場面"></button>
+    <button id="next" type="button" aria-label="次の場面"></button>
+    <p id="now"></p>
+    <button id="recenter" type="button" hidden>視点を戻す</button>
+    <button id="speed" type="button" aria-label="再生速度">1×</button>
+    <button id="sound" type="button" aria-label="音を出す" aria-pressed="false"></button>
+    <button id="menu" type="button" aria-label="設定とこの作品について" aria-haspopup="dialog"></button>
+  </div>
+</div>
+
+<div id="intro">
+  <div>
+    <h1>近未来<br>火星往復旅行</h1>
+    <p>2035年6月に地球を発ち、2038年2月に帰ってくる。<br>953日の旅を、9分で。</p>
+    <button id="start" type="button" disabled><span id="startlabel">読み込み中</span></button>
+    <p id="hint">途中でいつでも止めて、視点を動かせます</p>
+  </div>
+</div>
+
+<div id="outro" hidden>
+  <div>
+    <h2>おかえりなさい。</h2>
+    <p>953日、約19億キロの旅でした。</p>
+    <button id="again" type="button">もう一度、出発する</button>
+  </div>
+</div>
+
+<dialog id="about" aria-labelledby="abouttitle">
+  <form method="dialog"><button aria-label="閉じる">閉じる</button></form>
+  <h2 id="abouttitle">この作品について</h2>
+  <p>2035年に出発する、架空の有人火星往復旅行です。日付、惑星の位置、飛行経路、通信の遅れは、惑星の軌道要素から計算しています。宇宙船と基地は架空のもので、実在の計画や機体ではありません。演出のための精度なので、実際の航行には使えません。</p>
+  <fieldset id="quality"><legend>画質</legend>
+    <label><input type="radio" name="q" value="low"> 軽い</label>
+    <label><input type="radio" name="q" value="medium"> 標準</label>
+    <label><input type="radio" name="q" value="high"> 高い</label>
+  </fieldset>
+  <h3>操作</h3>
+  <ul>
+    <li>ドラッグで視点を回す。ホイールかピンチで近づく</li>
+    <li>スペース: 再生と一時停止</li>
+    <li>← →: 5秒移動。Shift を押しながらで場面を移動</li>
+    <li>W A S D: 視点を回す。H: 画面の表示を消す。M: 音</li>
+  </ul>
+  <h3>素材の出典</h3>
+  <ul id="credits">
+    <li>地球: NASA Earth Observatory, Blue Marble Next Generation（R. Stöckli）</li>
+    <li>地球の雲、街明かり、水域: three-globe（MIT License, Vasco Asturiano）の同梱画像</li>
+    <li>火星の色と標高: USGS Astrogeology / NASA（Viking, MGS MOLA）</li>
+    <li>月: USGS / NASA / GSFC / Arizona State University（LROC WAC）</li>
+    <li>星の位置: d3-celestial（BSD License, Olaf Frohn）</li>
+    <li>惑星の軌道要素: NASA JPL</li>
+    <li>描画: Three.js（MIT License）</li>
+  </ul>
+  <p id="tech"></p>
+</dialog>
+
+<div id="fallback" hidden>
+  <div>
+    <h1>近未来火星往復旅行</h1>
+    <p id="reason">この端末では3Dを表示できませんでした。</p>
+    <p>2035年6月26日に地球周回軌道を出発し、200日かけて火星へ。アルカディア平原の基地で553日を過ごし、2037年7月18日に火星を離れ、2038年2月3日に地球へ帰ってくる、953日の旅の作品です。</p>
+    <p>Chrome、Edge、Safari、Firefox の最新版で開くと見られます。</p>
+    <button id="retry" type="button">もう一度試す</button>
+  </div>
+</div>
+<noscript><p style="color:#fff;padding:2rem">この作品を見るには JavaScript を有効にしてください。</p></noscript>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

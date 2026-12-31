@@ -1,0 +1,127 @@
+import type { Assets } from './core/assets';
+import type { Engine } from './core/engine';
+import { DURATION, locate, missionDay, type SceneId, type TourPoint } from './core/tour';
+import type { ViewControl } from './core/view';
+import type { SceneContext, Shot, TourScene } from './scenes/types';
+
+type Factory = () => Promise<TourScene>;
+
+/** 再生位置から場面を選び、描画する。状態は time だけ */
+export class App {
+  time = 0;
+  playing = false;
+  speed = 1;
+  /** 場面の読み込みを待っている間は true */
+  waiting = false;
+  onFrame: (p: TourPoint, day: number, shot: Shot | null, scene: TourScene | null) => void = () => {};
+  onError: (e: unknown) => void = () => {};
+  private scenes = new Map<SceneId, { promise: Promise<TourScene>; ready?: TourScene }>();
+  private last = 0;
+  private clock = 0;
+  private manual = false;
+
+  constructor(
+    readonly engine: Engine,
+    readonly assets: Assets,
+    readonly view: ViewControl,
+    private readonly ctx: SceneContext,
+    private readonly factories: Record<SceneId, (ctx: SceneContext) => Factory>,
+  ) {}
+
+  prepare(id: SceneId): Promise<TourScene> {
+    let e = this.scenes.get(id);
+    if (!e) {
+      const entry: { promise: Promise<TourScene>; ready?: TourScene } = {
+        promise: this.factories[id](this.ctx)().then(async (s) => {
+          s.update(0, 0);
+          s.beforeRender(this.engine.camera);
+          await this.engine.compile(s.scene);
+          entry.ready = s;
+          return s;
+        }),
+      };
+      entry.promise.catch((err) => {
+        this.scenes.delete(id);
+        this.onError(err);
+      });
+      e = entry;
+      this.scenes.set(id, e);
+    }
+    return e.promise;
+  }
+
+  get sceneId(): SceneId {
+    return locate(this.time).chapter.id;
+  }
+
+  seek(t: number): void {
+    this.time = Math.min(DURATION, Math.max(0, t));
+  }
+
+  resize(): void {
+    this.engine.resize(innerWidth, innerHeight);
+  }
+
+  /** manual にすると自動では描かず、renderAt と capture のときだけ描く */
+  start(manual = false): void {
+    this.resize();
+    this.manual = manual;
+    if (manual) return;
+    addEventListener('resize', () => this.resize());
+    this.last = performance.now();
+    this.engine.renderer.setAnimationLoop((now: number) => this.tick(now));
+  }
+
+  private tick(now: number): void {
+    const ms = now - this.last;
+    this.last = now;
+    const dt = Math.min(0.1, ms / 1000);
+    this.clock += dt;
+    if (!document.hidden && this.engine.adapt(ms)) this.resize();
+    if (this.playing && !this.waiting) this.seek(this.time + dt * this.speed);
+    if (this.time >= DURATION) this.playing = false;
+    this.draw(dt);
+  }
+
+  draw(dt: number): void {
+    const p = locate(this.time);
+    const day = missionDay(p);
+    const entry = this.scenes.get(p.chapter.id);
+    const scene = entry?.ready ?? null;
+    if (!entry) void this.prepare(p.chapter.id).catch(() => {});
+    this.waiting = !scene;
+    let shot: Shot | null = null;
+    if (scene) {
+      shot = scene.update(p.local, day);
+      this.view.apply(shot, this.engine.camera, dt, this.playing, innerWidth / innerHeight);
+      if (shot.shake > 0 && !this.ctx.reducedMotion && this.playing) {
+        const c = this.clock * 34;
+        this.engine.camera.position.x += Math.sin(c * 1.3) * Math.sin(c * 0.71) * shot.shake;
+        this.engine.camera.position.y += Math.sin(c * 1.7 + 2) * Math.sin(c * 0.53) * shot.shake;
+        this.engine.camera.updateMatrixWorld();
+      }
+      scene.beforeRender(this.engine.camera);
+      this.engine.render(scene.scene, shot, this.clock);
+      // 次の場面を先に用意する
+      if (this.manual) return this.onFrame(p, day, shot, scene);
+      const next = locate(p.chapter.start + p.chapter.duration + 0.01).chapter.id;
+      if (!this.scenes.has(next) && (p.local > 2 || !this.playing)) void this.prepare(next).catch(() => {});
+    }
+    this.onFrame(p, day, shot, scene);
+  }
+
+  /** 自動テストと撮影用: 指定時刻の画面を確実に描く */
+  async renderAt(t: number): Promise<void> {
+    this.playing = false;
+    this.seek(t);
+    await this.prepare(locate(this.time).chapter.id);
+    this.view.reset();
+    if (!this.manual) for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+  }
+
+  /** いまの画面を画像にする（描画と同じ処理の中で読み出す） */
+  capture(): Promise<string> {
+    this.draw(0);
+    return this.engine.capture();
+  }
+}

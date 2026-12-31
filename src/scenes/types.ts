@@ -1,0 +1,61 @@
+import * as THREE from 'three/webgpu';
+import type { Assets } from '../core/assets';
+import type { Quality } from '../core/quality';
+
+/** 1フレームのカメラと画づくり */
+export interface Shot {
+  position: THREE.Vector3;
+  target: THREE.Vector3;
+  up: THREE.Vector3;
+  fov: number;
+  near: number;
+  far: number;
+  exposure: number;
+  bloom: number;
+  /** 0で通常、1で黒 */
+  fade: number;
+  /** カットの番号。変わったら利用者の視点操作を戻す */
+  cut: number;
+  /** orbit: 注視点のまわりを回る / look: その場で見回す */
+  control: 'orbit' | 'look';
+  /** 見回せる上下の範囲（ラジアン） */
+  pitch: [number, number];
+  /** カメラの揺れの大きさ（m、場面の単位） */
+  shake: number;
+  /** 画面に出す補足（例: 大きさは強調表示） */
+  note?: string;
+  /** 地表や海面より下へ行かないための高さ */
+  floor?: (x: number, z: number) => number;
+}
+
+export interface SceneContext {
+  renderer: THREE.WebGPURenderer;
+  assets: Assets;
+  quality: Quality;
+  reducedMotion: boolean;
+}
+
+export interface Readout {
+  /** 惑星上空での高度（km） */
+  altitudeKm?: number;
+  altitudeOf?: '地球' | '火星';
+  speedKmS?: number;
+}
+
+export abstract class TourScene {
+  readonly scene = new THREE.Scene();
+  readout: Readout = {};
+  protected readonly shot: Shot = {
+    position: new THREE.Vector3(), target: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0),
+    fov: 45, near: 0.5, far: 1e6, exposure: 1, bloom: 0.5, fade: 0, cut: 0,
+    control: 'orbit', pitch: [-1.2, 1.2], shake: 0,
+  };
+
+  constructor(protected readonly ctx: SceneContext) {}
+
+  abstract load(): Promise<void>;
+  /** t は場面内の秒、day は経過日数。前のフレームの状態を使わないこと */
+  abstract update(t: number, day: number): Shot;
+  /** カメラが決まった後、描画の直前に呼ばれる */
+  beforeRender(_camera: THREE.PerspectiveCamera): void {}
+}

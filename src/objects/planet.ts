@@ -1,0 +1,302 @@
+import * as THREE from 'three/webgpu';
+import {
+  Fn, If, Loop, cameraPosition, dFdx, dFdy, float, min, mix, mx_noise_float, positionWorld,
+  select, smoothstep, texture, uniform, vec2, vec3, vec4,
+} from 'three/tsl';
+import { EARTH_ATMOSPHERE, LUT_H, LUT_W, MARS_ATMOSPHERE, transmittanceLUT, type AtmosphereSpec } from './atmosphere';
+
+/* TSL の型定義は演算の組み合わせに追いつかないため、シェーダーの内部では any を使う */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type N = any;
+
+const PI = Math.PI;
+
+export interface PlanetOptions {
+  spec: AtmosphereSpec;
+  steps: number;
+  /** 地表の色を返す。引数はすべて惑星に固定した座標系の値 */
+  surface: (s: SurfaceInput) => N;
+}
+
+export interface SurfaceInput {
+  /** 地表の点（単位球） */
+  p: N;
+  uv: N;
+  dx: N;
+  dy: N;
+  sun: N;
+  view: N;
+  /** 太陽光の色と強さ（大気を通った後） */
+  sunLight: N;
+  sunAt: (heightKm: N, mu: N) => N;
+  skyLight: N;
+  /** カメラから地表までの距離（惑星半径を1とする） */
+  dist: N;
+}
+
+/**
+ * 大気つきの惑星。大気の上端を包む球を1つだけ描き、地表も大気も光線との交差で求める。
+ * 分割した球を使わないので、低い軌道から見ても地平線がなめらかになる。
+ */
+export class Planet {
+  readonly mesh: THREE.Mesh;
+  readonly sunDirection = new THREE.Vector3(1, 0, 0);
+  readonly sunIntensity = uniform(3.4);
+  readonly time = uniform(0);
+  private readonly camLocal = uniform(new THREE.Vector3());
+  private readonly sunLocal = uniform(new THREE.Vector3(1, 0, 0));
+  private readonly inv = uniform(new THREE.Matrix4());
+  private readonly tmp = new THREE.Matrix4();
+
+  constructor(opt: PlanetOptions) {
+    const { spec, steps } = opt;
+    const lut = transmittanceLUT(spec);
+    const kmR = spec.radius;
+    const top = 1 + spec.top / kmR;
+
+    const sunAt = (h: N, mu: N): N => { // 表を引く
+      const x = mu.sign().mul(mu.abs().sqrt()).mul(0.5).add(0.5);
+      const y = h.div(spec.top).clamp(0, 1).sqrt();
+      const uv = vec2(
+        x.mul((LUT_W - 1) / LUT_W).add(0.5 / LUT_W),
+        y.mul((LUT_H - 1) / LUT_H).add(0.5 / LUT_H),
+      );
+      return (texture(lut, uv) as N).level(0).rgb;
+    };
+
+    const mat = new THREE.NodeMaterial();
+    mat.side = THREE.BackSide;
+    mat.transparent = true;
+    mat.depthWrite = false;
+    mat.blending = THREE.CustomBlending;
+    mat.blendSrc = THREE.OneFactor;
+    mat.blendDst = THREE.OneMinusSrcAlphaFactor;
+    mat.blendSrcAlpha = THREE.OneFactor;
+    mat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
+
+    const shade = Fn(() => {
+      const ro = this.camLocal.toVar();
+      const world: N = positionWorld.sub(cameraPosition);
+      const rd: N = this.inv.mul(vec4(world, 0)).xyz.normalize().toVar();
+      const sun: N = this.sunLocal;
+
+      const b = ro.dot(rd).toVar();
+      const cc = ro.dot(ro).toVar();
+      // 大気の上端との交差
+      const dTop = b.mul(b).sub(cc).add(top * top).max(0).sqrt().toVar();
+      const t0 = b.negate().sub(dTop).max(0).toVar();
+      const t1 = b.negate().add(dTop).max(0).toVar();
+      // 地表との交差
+      const perp = ro.sub(rd.mul(b)).toVar();
+      const disc = float(1).sub(perp.dot(perp)).toVar();
+      const tg = b.negate().sub(disc.max(0).sqrt()).toVar();
+      const hit = disc.greaterThan(0).and(tg.greaterThan(0)).toVar();
+
+      // 微分は分岐の外で求める
+      const q = ro.add(rd.mul(tg)).normalize().toVar();
+      const lon = q.z.negate().atan(q.x).div(2 * PI).toVar();
+      const uv = vec2(lon.add(0.5), q.y.clamp(-1, 1).asin().div(PI).add(0.5)).toVar();
+      const wrap = (d: N) => d.sub(d.round());
+      const lim = 0.02;
+      const gx = vec2(wrap(dFdx(uv.x)), dFdx(uv.y)).clamp(-lim, lim).toVar();
+      const gy = vec2(wrap(dFdy(uv.x)), dFdy(uv.y)).clamp(-lim, lim).toVar();
+
+      const tEnd = select(hit, tg, t1).toVar();
+      const span = tEnd.sub(t0).max(0).toVar();
+      // 大気が濃い場所（最接近点か地表）へ標本を寄せる
+      const mu = rd.dot(sun).toVar();
+      const phaseR = mu.mul(mu).add(1).mul(3 / (16 * PI));
+      const g = spec.mieG;
+      const phaseM = float(((1 - g * g) * 3) / (8 * PI * (2 + g * g)))
+        .mul(mu.mul(mu).add(1))
+        .div(float(1 + g * g).sub(mu.mul(2 * g)).pow(1.5));
+
+      const inscatter = vec3(0).toVar();
+      const depth = vec3(0).toVar();
+      const bR = vec3(...spec.rayleigh);
+      const bMs = vec3(...spec.mieScatter);
+      const bMe = vec3(...spec.mieExtinct);
+      const bO = vec3(...spec.ozone);
+
+      const remap = (s: N): N => select(
+        hit,
+        float(1).sub(float(1).sub(s).pow(2)),
+        // 中央に寄せる S 字
+        s.mul(2).sub(1).mul(s.mul(2).sub(1).abs().mul(0.8).add(0.2)).mul(0.5).add(0.5),
+      );
+      Loop(steps, ({ i }: N) => {
+        const s0 = remap(float(i).div(steps));
+        const s1 = remap(float(i).add(1).div(steps));
+        const seg = s1.sub(s0).mul(span).mul(kmR).toVar();
+        const p = ro.add(rd.mul(t0.add(s0.add(s1).mul(0.5).mul(span)))).toVar();
+        const r = p.length().toVar();
+        const h = r.sub(1).mul(kmR).max(0).toVar();
+        const dR = h.div(-spec.rayleighHeight).exp().toVar();
+        const dM = h.div(-spec.mieHeight).exp().toVar();
+        const dO = float(1).sub(h.sub(25).abs().div(15)).max(0);
+        const ext = bR.mul(dR).add(bMe.mul(dM)).add(bO.mul(dO)).mul(seg).toVar();
+        const T = depth.add(ext.mul(0.5)).negate().exp();
+        const light = sunAt(h, p.dot(sun).div(r)).toVar();
+        const direct = bR.mul(dR).mul(phaseR).add(bMs.mul(dM).mul(phaseM));
+        // 多重散乱のおおまかな近似
+        const multi = bR.mul(dR).add(bMs.mul(dM)).mul(0.055);
+        inscatter.addAssign(T.mul(light).mul(direct.add(multi)).mul(seg));
+        depth.addAssign(ext);
+      });
+
+      const T = depth.negate().exp().toVar();
+      const col = inscatter.mul(this.sunIntensity).toVar();
+      const alpha = float(1).sub(T.dot(vec3(0.3, 0.5, 0.2))).toVar();
+
+      If(hit, () => {
+        const muS = q.dot(sun);
+        const sunLight = sunAt(float(0.01), muS).mul(this.sunIntensity).toVar();
+        const skyLight = smoothstep(-0.12, 0.5, muS).mul(this.sunIntensity).mul(0.06).mul(
+          bR.div(spec.rayleigh[2]).mul(spec.rayleigh[2] > 1e-3 ? 1 : 0).add(bMs.div(spec.mieScatter[0]).mul(0.35)),
+        );
+        const s = opt.surface({
+          p: q, uv, dx: gx, dy: gy, sun, view: rd.negate(), sunLight, sunAt: (h, m) => sunAt(h, m).mul(this.sunIntensity),
+          skyLight, dist: tg,
+        });
+        col.addAssign(s.mul(T));
+        alpha.assign(1);
+      });
+      return vec4(col, alpha);
+    });
+    mat.fragmentNode = shade();
+
+    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(top * 1.004, 96, 48), mat);
+    this.mesh.renderOrder = -10;
+    this.mesh.frustumCulled = false;
+  }
+
+  /** 描画の直前に呼ぶ。mesh の位置、向き、大きさを決めた後に使うこと */
+  update(camera: THREE.Camera): void {
+    this.mesh.updateWorldMatrix(true, false);
+    this.tmp.copy(this.mesh.matrixWorld).invert();
+    this.inv.value.copy(this.tmp);
+    this.camLocal.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(this.tmp);
+    this.sunLocal.value.copy(this.sunDirection).transformDirection(this.tmp);
+  }
+}
+
+const luma = (c: N): N => c.dot(vec3(0.3, 0.59, 0.11));
+
+/** 接平面の東と北 */
+const eastNorth = (p: N): [N, N] => {
+  const e = vec3(p.z, 0, p.x.negate()).normalize();
+  return [e, p.cross(e)];
+};
+
+export function createEarth(day: THREE.Texture, mask: THREE.Texture, steps: number, detail = true): Planet {
+  const planet: Planet = new Planet({
+    spec: EARTH_ATMOSPHERE,
+    steps,
+    surface: ({ p, uv, dx, dy, sun, view, sunLight, sunAt, skyLight, dist }) => {
+      const tex = (t: THREE.Texture, at: N) => (texture(t, at) as N).grad(dx, dy);
+      const drift = vec2(planet.time.mul(0.00002), 0);
+      const base = tex(day, uv).rgb.toVar();
+      const m0 = tex(mask, uv).toVar();
+      const water = smoothstep(0.35, 0.65, m0.b).toVar();
+
+      // 雲。近くでは解像度の不足を細かなノイズで補う
+      const near = smoothstep(0.9, 0.12, dist).toVar();
+      const cloudUV = uv.add(drift).toVar();
+      const raw = tex(mask, cloudUV).g.toVar();
+      const cloud = raw.toVar();
+      if (detail) {
+        const n = mx_noise_float(p.mul(420)).mul(0.5).add(mx_noise_float(p.mul(1100)).mul(0.3)).add(mx_noise_float(p.mul(2600)).mul(0.2)).toVar();
+        const edge = raw.mul(float(1).sub(raw)).mul(4);
+        cloud.assign(raw.add(n.mul(edge).mul(0.75).mul(near)).clamp(0, 1));
+      }
+      cloud.assign(smoothstep(0.06, 0.95, cloud));
+
+      const [e, n] = eastNorth(p);
+      const sunE = sun.dot(e).toVar();
+      const sunN = sun.dot(n).toVar();
+      const mu = sun.dot(p).toVar();
+      // 雲の影と、低い太陽に照らされた雲の立体感
+      const lift = min(float(1).div(mu.abs().add(0.12)), 6).mul(0.0011);
+      const toSun = vec2(sunE.mul(lift).div(2 * PI).div(p.y.mul(p.y).oneMinus().max(0.05).sqrt()), sunN.mul(lift).div(PI));
+      const shadow = tex(mask, cloudUV.add(toSun)).g.toVar();
+      const slope = raw.sub(shadow).mul(1.5).add(1).clamp(0.45, 1.5);
+
+      const ocean = vec3(0.004, 0.012, 0.028).add(base.mul(0.13));
+      const land = base.mul(1.05).sub(0.004).max(0);
+      const albedo = mix(land, ocean, water);
+      const lit = sunLight.mul(mu.max(0)).mul(shadow.mul(0.7).oneMinus()).add(skyLight);
+      const ground = albedo.mul(lit).div(PI).mul(1.6).toVar();
+
+      // 海面に映る太陽
+      const hv = sun.add(view).normalize();
+      const nh = p.dot(hv).max(0);
+      const a2 = 0.022;
+      const D = float(a2).div(nh.mul(nh).mul(a2 - 1).add(1).pow(2).mul(PI));
+      const F = float(0.02).add(float(0.98).mul(view.dot(hv).max(0).oneMinus().pow(5)));
+      ground.addAssign(sunLight.mul(D).mul(F).mul(0.25).mul(smoothstep(0, 0.08, mu)).mul(water).mul(shadow.oneMinus()).min(6));
+
+      // 夜の街明かり
+      const night = smoothstep(0.02, -0.14, mu);
+      const lamp = m0.r.mul(m0.r).mul(2.2).add(m0.r.mul(0.12));
+      ground.addAssign(vec3(1, 0.62, 0.3).mul(lamp).mul(night).mul(cloud.mul(0.85).oneMinus()));
+
+      const cloudLight = sunAt(float(7), mu.add(0.03));
+      const cl = cloudLight.mul(smoothstep(-0.04, 0.45, mu).mul(0.85).add(mu.max(0).mul(0.25))).mul(slope).add(skyLight.mul(1.4)).div(PI).mul(0.98);
+      return mix(ground, cl, cloud.mul(0.96));
+    },
+  });
+  return planet;
+}
+
+export interface MarsMaps {
+  color: THREE.Texture;
+  relief: THREE.Texture;
+  vallesColor?: THREE.Texture;
+  vallesRelief?: THREE.Texture;
+}
+
+/** build_textures.py の VALLES と同じ範囲（経度、緯度） */
+export const VALLES = { lon0: -100, lon1: -30, lat0: -19.25, lat1: 7 } as const;
+
+export function createMars(maps: MarsMaps, steps: number): Planet {
+  const planet: Planet = new Planet({
+    spec: MARS_ATMOSPHERE,
+    steps,
+    surface: ({ p, uv, dx, dy, sun, sunLight, skyLight, dist }) => {
+      const tex = (t: THREE.Texture, at: N, k: N = 1) => (texture(t, at) as N).grad(dx.mul(k), dy.mul(k));
+      const col = tex(maps.color, uv).rgb.toVar();
+      const slope = tex(maps.relief, uv).rg.sub(0.5).mul(2 / 6).toVar();
+
+      if (maps.vallesColor && maps.vallesRelief) {
+        const v = VALLES;
+        const o = vec2((v.lon0 + 180) / 360, (v.lat0 + 90) / 180);
+        const s = vec2(360 / (v.lon1 - v.lon0), 180 / (v.lat1 - v.lat0));
+        const w = uv.sub(o).mul(s).toVar();
+        const f = 0.06;
+        const inside = smoothstep(0, f, w.x).mul(smoothstep(1, 1 - f, w.x)).mul(smoothstep(0, f, w.y)).mul(smoothstep(1, 1 - f, w.y)).toVar();
+        col.assign(mix(col, tex(maps.vallesColor, w, s).rgb, inside));
+        slope.assign(mix(slope, tex(maps.vallesRelief, w, s).rg.sub(0.5).mul(2 / 2.2), inside));
+      }
+      // 近くで見たときの細かな起伏
+      const near = smoothstep(0.35, 0.05, dist);
+      const n1 = mx_noise_float(p.mul(900));
+      const n2 = mx_noise_float(p.mul(2300));
+      col.mulAssign(n1.mul(0.1).add(n2.mul(0.08)).mul(near).add(1));
+
+      const [e, n] = eastNorth(p);
+      const mu = sun.dot(p).toVar();
+      const nrm = p.sub(e.mul(slope.x.mul(2.4))).sub(n.mul(slope.y.mul(2.4))).normalize();
+      const nl = nrm.dot(sun).max(0).mul(smoothstep(-0.03, 0.06, mu));
+      // 暗部が沈みすぎないように整える
+      const l = luma(col);
+      const albedo = mix(vec3(l), col, 1.05).max(0).add(vec3(0.012, 0.007, 0.004));
+      return albedo.mul(sunLight.mul(nl).add(skyLight)).div(PI).mul(2.0);
+    },
+  });
+  return planet;
+}
+
+export function createMoon(map: THREE.Texture): THREE.Mesh {
+  const mat = new THREE.MeshStandardNodeMaterial({ map, roughness: 1, metalness: 0 });
+  return new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), mat);
+}
