@@ -18,6 +18,8 @@ export class ViewControl {
   /** 端末の傾き */
   readonly tilt = new Tilt();
   onGrab: () => void = () => {};
+  /** 自分で歩くあいだ、視点の操作を代わりに受け取る */
+  steer: ((yaw: number, pitch: number) => void) | null = null;
 
   constructor(el: HTMLElement) {
     el.addEventListener('pointerdown', (e) => {
@@ -54,6 +56,7 @@ export class ViewControl {
   }
 
   rotate(yaw: number, pitch: number): void {
+    if (this.steer) return this.steer(-yaw, pitch);
     this.yaw += yaw;
     this.pitch += pitch;
     this.touch();

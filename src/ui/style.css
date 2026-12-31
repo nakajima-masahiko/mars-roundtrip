@@ -95,11 +95,11 @@ h1 { font-size: clamp(38px, 7.4vw, 92px); line-height: 1.12; font-weight: 700; l
 .nb { white-space: nowrap; }
 #go { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
 #go button { margin: 0; }
-#startsound, #resume, #pick, #share { height: 56px; border-radius: 28px; padding: 0 22px; background: rgba(38, 42, 50, 0.78); }
+#startsound, #resume, #pick, #walkend, #share { height: 56px; border-radius: 28px; padding: 0 22px; background: rgba(38, 42, 50, 0.78); }
 #resume { display: grid; align-content: center; line-height: 1.25; }
 #resume[hidden] { display: none; }
 #resume small { font-size: 13px; color: var(--ink); opacity: 0.85; }
-#startsound:hover, #resume:hover, #pick:hover, #share:hover { background: rgba(70, 76, 88, 0.85); }
+#startsound:hover, #resume:hover, #pick:hover, #walkend:hover, #share:hover { background: rgba(70, 76, 88, 0.85); }
 #outro { background: linear-gradient(transparent 35%, rgba(0, 0, 0, 0.72)); justify-items: center; text-align: center; padding: 24px 24px calc(var(--b) + 6vh); animation: in 2s; }
 #outro h2 { font-size: clamp(32px, 5vw, 60px); line-height: 1.2; }
 #outro p { margin-top: 10px; }
@@ -141,7 +141,32 @@ fieldset label { display: inline-flex; align-items: center; gap: 7px; min-height
 input[type="radio"] { width: 18px; height: 18px; accent-color: var(--mars); margin: 0; }
 #tech { color: var(--dim); margin-top: 18px; font-size: 13px; }
 
+#walk { display: grid; justify-content: start; justify-items: start; align-content: center; gap: 2px; clear: both; width: 100%; height: auto; min-height: 64px; margin: 0 0 16px; padding: 10px 16px; background: rgba(226, 122, 75, 0.2); line-height: 1.4; }
+#walk:hover { background: rgba(226, 122, 75, 0.32); }
+#walk span { font-size: 14px; }
+#readying { position: fixed; inset: 0; display: none; place-items: center; font-size: 16px; background: rgba(0, 0, 0, 0.55); }
+body.readying #readying { display: grid; }
+body.walking .chrome:not(#tilt), body.walking #outro, body.walking #title, body.walking #caption, body.walking #note, body.walking #wait { display: none; }
+#stroll { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+body.walking #tilt { top: calc(var(--t) + 56px); }
+#stroll button { touch-action: manipulation; background: rgba(38, 42, 50, 0.78); font-size: 14px; padding: 0 14px; border-radius: 22px; }
+#stroll button:hover { background: rgba(70, 76, 88, 0.85); }
+#stroll button[aria-pressed="true"] { background: var(--mars); color: #190a04; font-weight: 600; }
+#spots, #hours { position: fixed; left: var(--l); right: var(--r); top: var(--t); display: flex; gap: 8px; flex-wrap: wrap; pointer-events: none; }
+#hours { top: auto; bottom: calc(var(--b) + 10px); justify-content: center; }
+#spots button, #hours button { pointer-events: auto; }
+#stick, #hop { display: none; }
+#walkhint { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--b) + 66px); width: max-content; max-width: 90vw; text-align: center; font-size: 14px; pointer-events: none; text-shadow: 0 0 10px #000, 0 0 3px #000; animation: out 1s 7s forwards; }
+@keyframes out { to { opacity: 0; visibility: hidden; } }
+@media (pointer: coarse) {
+  #stick { display: grid; place-items: center; position: fixed; left: calc(var(--l) + 4px); bottom: calc(var(--b) + 78px); width: 124px; height: 124px; border-radius: 50%; background: rgba(38, 42, 50, 0.5); box-shadow: inset 0 0 0 1.5px rgba(244, 239, 233, 0.35); touch-action: none; }
+  #stick i { width: 54px; height: 54px; border-radius: 50%; background: rgba(244, 239, 233, 0.75); pointer-events: none; }
+  #stroll #hop { display: inline-flex; position: fixed; right: calc(var(--r) + 8px); bottom: calc(var(--b) + 104px); width: 74px; height: 74px; border-radius: 50%; font-size: 16px; touch-action: manipulation; }
+  #walkhint { bottom: calc(var(--b) + 216px); }
+}
 @media (max-width: 640px) {
+  #spots, #hours { gap: 6px; }
+  #stroll #spots button { min-width: 0; padding: 0 9px; font-size: 13px; }
   #daycount { font-size: 26px; }
   #date, #readout { font-size: 13px; }
   #readout { margin-top: 4px; gap: 0 10px; }
@@ -171,7 +196,7 @@ input[type="radio"] { width: 18px; height: 18px; accent-color: var(--mars); marg
   h1 { font-size: 34px; }
   #intro p { margin-top: 8px; }
   #go { margin-top: 12px; }
-  #start, #startsound, #resume, #again, #pick, #share { height: 46px; }
+  #start, #startsound, #resume, #again, #pick, #walkend, #share { height: 46px; }
   #outro { padding-bottom: calc(var(--b) + 10px); }
   #outro h2 { font-size: 26px; }
   #outro p { margin-top: 2px; font-size: 14px; }

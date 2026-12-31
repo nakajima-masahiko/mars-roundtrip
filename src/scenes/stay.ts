@@ -1,10 +1,12 @@
 import * as THREE from 'three/webgpu';
 import { Fn, float, uv, vec3, vec4 } from 'three/tsl';
 import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
+import type { Ground, Walk } from '../core/walk';
 import { DISH, GREENHOUSE, type Astronaut } from '../objects/base';
 import type { Crew } from '../objects/crew';
 import { environment } from '../objects/env';
 import { Tag } from '../objects/label';
+import { Footing } from '../objects/footing';
 import { Lounge } from '../objects/lounge';
 import { PAD } from '../objects/terrain';
 import { LADDER, LANDER_FOOT } from '../objects/vehicles';
@@ -230,6 +232,86 @@ export class StayScene extends TourScene {
     s.breadth = 0.6;
     s.fov = 40;
     s.exposure = 0.86;
+  }
+
+  private footing: Promise<Ground> | undefined;
+
+  /** 自分で歩くときの足場を用意する。建物の形から、通れない場所を調べる */
+  ground(): Promise<Ground> {
+    this.footing ??= this.survey();
+    this.footing.catch(() => (this.footing = undefined));
+    return this.footing;
+  }
+
+  private async survey(): Promise<Ground> {
+    const { site } = this, f = site.field;
+    this.update(16);
+    const map = new Footing({ x0: -95, z0: -125, x1: 200, z1: 120 });
+    const at = (x: number, z: number) => f.at(x, z);
+    for (const o of [site.base.group, site.rover.group, site.lander.body]) await map.trace(o, at);
+    map.rocks(site.rocks);
+    const aisle = f.at(GREENHOUSE.x, GREENHOUSE.z) + 0.28;
+    const inside = (z: number) => Math.abs(z - GREENHOUSE.z) < 4;
+    const within = (x: number, z: number) => Math.abs(x - GREENHOUSE.x + 4) < GREENHOUSE.length / 2 && inside(z);
+    return {
+      height: (x, z) => within(x, z) ? aisle : Math.hypot(x - PAD.x, z - PAD.z) < PAD.r + 0.4 ? Math.max(site.padY, f.at(x, z)) : f.at(x, z),
+      // 温室の中では、通路だけを歩ける
+      solid: (x, z) => within(x, z) ? Math.abs(z - GREENHOUSE.z) > 0.24 || Math.abs(x - GREENHOUSE.x + 4) > GREENHOUSE.length / 2 - 1.6 : map.solid(x, z),
+    };
+  }
+
+  /** 歩く人の目から見た基地。旅の時刻とは別に、暮らしの様子が続く */
+  roam(w: Walk): Shot {
+    // いったん朝の基地に戻してから、必要なところを変える
+    const s = this.update(16), { site } = this, f = site.field, c = w.clock;
+    const eye = s.position.set(w.x, w.eye, w.z);
+    const [el, az] = { morning: [27, 112], evening: [3.6, 262], night: [-8, 262] }[w.hour] as [number, number];
+    // 影の範囲を歩く人に合わせる。細かく動かすと影のふちがちらつくので、4 m ごとに移す
+    site.air.set(el, az, 0, new THREE.Vector3(Math.round(w.x / 4) * 4, 0, Math.round(w.z / 4) * 4));
+    // 夜は、目が慣れたときのように、足もとをほのかに見せる
+    if (w.hour === 'night') site.air.fill.intensity *= 5;
+    this.drive(site, 20);
+    site.trail.mesh.visible = false;
+    site.base.setDrill(c);
+    const a = c * 0.14;
+    this.stand(site, 0, 13 + Math.cos(a) * 7, 32 + Math.sin(a) * 7, -a, c * 2.7, 0.7);
+    this.stand(site, 1, 57.5, 57.4, 2.6, Math.sin(c * 1.4), 0.35);
+    this.stand(site, 2, -39.5, -20.5, -1.6, Math.sin(c * 0.3) * 0.4, 0.15);
+    const [g0, g1] = site.gardeners as [Crew, Crew], gy = f.at(GREENHOUSE.x, GREENHOUSE.z) + 0.28;
+    g0.group.visible = g1.group.visible = site.harvest.tomato.visible = site.harvest.basket.visible = true;
+    g0.group.position.set(GREENHOUSE.x - 5, gy, GREENHOUSE.z + 0.06);
+    g0.group.rotation.set(0, Math.PI - 0.7, 0);
+    g0.smell(c, smooth(Math.sin(c * 0.35), 0.1, 0.6));
+    g1.group.position.set(GREENHOUSE.x - 11, gy, GREENHOUSE.z + 0.05);
+    g1.group.rotation.set(0, Math.PI, 0);
+    g1.tend(c);
+    this.devil(site, 0, c, -1080 + ((c * 6) % 900), -470, w.hour === 'morning' ? 1 : 0);
+    this.devil(site, 1, c, -1500 + ((c * 5) % 1200), -1250, w.hour === 'morning' ? 0.8 : 0);
+    site.drone.fly((t, out) => void out.set(4 + 44 * Math.cos(t * 0.11), 15 + 1.5 * Math.sin(t * 0.23), 18 + 34 * Math.sin(t * 0.11)), c);
+    const night = w.hour === 'night' ? 1 : 0, dusk = w.hour === 'evening' ? 1 : 0;
+    site.sky.brightness.value = night;
+    site.scene.environmentIntensity = night ? 0.09 : dusk ? 0.24 : 0.4;
+    site.evening.visible = night > 0;
+    if (night) {
+      this.earth.position.copy(eye).addScaledVector(EARTH_DIR, 40_000);
+      this.earth.scale.setScalar(1500);
+      this.moon.position.copy(this.earth.position).add(new THREE.Vector3(0, -60, -120));
+      this.moon.scale.setScalar(420);
+      this.earthTag.sprite.position.copy(this.earth.position);
+      this.earthTag.opacity = 1;
+    }
+    s.cut = 90;
+    s.control = 'look';
+    s.floor = s.narrow = undefined;
+    s.breadth = 0.3;
+    s.near = 0.08;
+    s.pitch = [-1.3, 1.4];
+    s.fov = 58;
+    s.fade = w.dim * w.dim * (3 - 2 * w.dim);
+    s.exposure = w.indoors ? (night ? 1.1 : 0.85) : night ? 2 : dusk ? 1.3 : 0.95;
+    s.bloom = 0.3;
+    s.target.set(-Math.sin(w.yaw) * Math.cos(w.pitch), Math.sin(w.pitch), -Math.cos(w.yaw) * Math.cos(w.pitch)).add(eye);
+    return s;
   }
 
   update(t: number): Shot {

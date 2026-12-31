@@ -18,6 +18,8 @@ const lazy = (get: () => Promise<SceneClass>) => (ctx: SceneContext) => async ()
   return s;
 };
 
+/** 基地を歩くときの音に使う時刻 */
+const CALM = 306;
 /** 開始前の画面の背景に使う時刻 */
 const INTRO_TIME = 50;
 
@@ -88,6 +90,8 @@ async function boot(): Promise<void> {
     sound.update(app.time, app.playing && !app.waiting);
     if (ui.running && Math.abs(app.time - kept) > 5) keep();
   };
+  // 基地を歩くあいだは、滞在の場面の風の音を流す
+  app.onWalk = () => sound.update(CALM, true);
   // 見ていた場所を覚えておき、次に開いたときに続きから見られるようにする
   let kept = 0;
   const keep = () => {

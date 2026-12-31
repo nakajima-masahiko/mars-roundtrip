@@ -123,3 +123,30 @@ test('スマートフォンで、端末を傾けて見回せる', async ({ brows
   expect(errors).toEqual([]);
   await context.close();
 });
+
+test('火星の基地を歩いて、旅に戻れる', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = watch(page);
+  // 操作部が並ぶ、横向きのスマートフォンほどの広さで確かめる
+  await page.setViewportSize({ width: 640, height: 320 });
+  await page.goto(`${BASE}&t=300`);
+  await page.waitForFunction(() => (window as any).__app?.time > 300.1, null, { timeout: 60_000 });
+  await page.keyboard.press(' ');
+  await page.locator('#now').click();
+  await page.locator('#walk').click();
+  await page.waitForFunction(() => (window as any).__app.walk, null, { timeout: 60_000 });
+  const at = () => page.evaluate(() => { const w = (window as any).__app.walk; return { x: w.x, z: w.z, free: !w.ground.solid(w.x, w.z) }; });
+  const from = await at();
+  await page.keyboard.down('w');
+  await expect.poll(async () => { const p = await at(); return Math.hypot(p.x - from.x, p.z - from.z); }, { timeout: 20_000 }).toBeGreaterThan(1);
+  await page.keyboard.up('w');
+  // どの場所に移っても、動ける位置に立つ
+  for (const name of ['温室の中', '氷の櫓', 'アンテナ', '着陸船', '基地の前']) {
+    await page.locator('#spots button', { hasText: name }).click();
+    expect((await at()).free, name).toBe(true);
+  }
+  await page.locator('#leave').click();
+  await expect(page.locator('#stroll')).toBeHidden();
+  await expect(page.locator('#play')).toBeVisible();
+  expect(errors).toEqual([]);
+});

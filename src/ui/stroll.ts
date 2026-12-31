@@ -1,0 +1,166 @@
+import type { App } from '../app';
+import { Walk, type Hour } from '../core/walk';
+import type { StayScene } from '../scenes/stay';
+
+interface Spot {
+  name: string;
+  at: [x: number, z: number];
+  /** 最初に向く先 */
+  look: [x: number, z: number];
+  indoors?: boolean;
+}
+
+const SPOTS: readonly Spot[] = [
+  { name: '基地の前', at: [22, 41], look: [-8, 6] },
+  { name: '温室の中', at: [-24, 17], look: [-40, 17], indoors: true },
+  { name: '氷の櫓', at: [66, 65], look: [59, 53] },
+  { name: 'アンテナ', at: [-31, -13], look: [-46, -26] },
+  { name: '着陸船', at: [146, -52], look: [165, -70] },
+];
+const HOURS: readonly [Hour, string][] = [['morning', '朝'], ['evening', '夕方'], ['night', '夜']];
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, id = '', text = ''): HTMLElementTagNameMap[K] => {
+  const e = document.createElement(tag);
+  if (id) e.id = id;
+  if (text) e.textContent = text;
+  return e;
+};
+const button = (text: string, press: () => void, id = ''): HTMLButtonElement => {
+  const b = el('button', id, text);
+  b.type = 'button';
+  b.addEventListener('click', press);
+  return b;
+};
+
+/** 火星の基地を歩くときの操作部 */
+export class Stroll {
+  private readonly walk = new Walk();
+  private readonly panel = el('div', 'stroll');
+  private readonly keys = new Set<string>();
+  private readonly hours = new Map<Hour, HTMLButtonElement>();
+  private stick = { x: 0, y: 0 };
+
+  constructor(private readonly app: App, private readonly leave: () => void, photo: () => void) {
+    const top = el('div', 'spots'), row = el('div', 'hours');
+    for (const s of SPOTS) top.append(button(s.name, () => this.go(s)));
+    for (const [h, name] of HOURS) {
+      const b = button(name, () => this.setHour(h));
+      this.hours.set(h, b);
+      row.append(b);
+    }
+    row.append(button('写真', photo), button('旅に戻る', leave, 'leave'));
+    const pad = el('div', 'stick'), knob = el('i');
+    pad.setAttribute('aria-hidden', 'true');
+    pad.append(knob);
+    this.bindStick(pad, knob);
+    const hop = button('跳ぶ', () => this.walk.jump(), 'hop');
+    this.panel.append(top, row, pad, hop, el('p', 'walkhint', matchMedia('(pointer: coarse)').matches
+      ? '左の丸で歩き、景色をなぞると見回せます'
+      : 'W A S D で歩く。ドラッグか左右の矢印で見回す。Shift で速く、スペースで跳ぶ'));
+    this.panel.hidden = true;
+    document.body.append(this.panel);
+  }
+
+  get on(): boolean {
+    return this.app.walk !== null;
+  }
+
+  /** 場所を用意して、歩き始める */
+  async start(): Promise<void> {
+    const scene = (await this.app.prepare('stay')) as StayScene;
+    this.walk.ground = await scene.ground();
+    this.go(SPOTS[0]!);
+    this.setHour('morning');
+    this.app.view.reset();
+    this.app.view.steer = (yaw, pitch) => this.walk.turn(yaw, pitch);
+    this.app.walk = this.walk;
+    this.panel.hidden = false;
+    document.body.classList.add('walking');
+    addEventListener('keydown', this.down);
+    addEventListener('keyup', this.up);
+    addEventListener('blur', this.clear);
+  }
+
+  stop(): void {
+    this.app.walk = null;
+    this.app.view.steer = null;
+    this.app.view.reset();
+    this.clear();
+    this.panel.hidden = true;
+    document.body.classList.remove('walking');
+    removeEventListener('keydown', this.down);
+    removeEventListener('keyup', this.up);
+    removeEventListener('blur', this.clear);
+  }
+
+  private go(s: Spot): void {
+    this.walk.place(...s.at, Math.atan2(s.at[0] - s.look[0], s.at[1] - s.look[1]), s.indoors);
+  }
+
+  private setHour(h: Hour): void {
+    this.walk.hour = h;
+    this.walk.dim = 1;
+    for (const [k, b] of this.hours) b.setAttribute('aria-pressed', String(k === h));
+  }
+
+  /** 左下の丸。指を置いて倒した向きへ歩く */
+  private bindStick(pad: HTMLElement, knob: HTMLElement): void {
+    let id = -1;
+    const move = (e: PointerEvent) => {
+      const r = pad.getBoundingClientRect(), R = r.width / 2;
+      const x = (e.clientX - r.left - R) / (R * 0.72), y = (e.clientY - r.top - R) / (R * 0.72), n = Math.max(1, Math.hypot(x, y));
+      this.stick = { x: x / n, y: -y / n };
+      knob.style.transform = `translate(${(this.stick.x * R * 0.6).toFixed(1)}px, ${(-this.stick.y * R * 0.6).toFixed(1)}px)`;
+      this.feed();
+    };
+    pad.addEventListener('pointerdown', (e) => {
+      id = e.pointerId;
+      try { pad.setPointerCapture(id); } catch { /* 合成イベントでは捕捉できない */ }
+      move(e);
+    });
+    pad.addEventListener('pointermove', (e) => e.pointerId === id && move(e));
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      id = -1;
+      this.stick = { x: 0, y: 0 };
+      knob.style.transform = '';
+      this.feed();
+    };
+    pad.addEventListener('pointerup', end);
+    pad.addEventListener('pointercancel', end);
+  }
+
+  private readonly down = (e: KeyboardEvent): void => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape') return this.leave();
+    if (e.code === 'Space') {
+      if (document.activeElement instanceof HTMLButtonElement) return;
+      e.preventDefault();
+      if (!e.repeat) this.walk.jump();
+      return;
+    }
+    if (!/^(Key[WASD]|Arrow.*|Shift.*)$/.test(e.code)) return;
+    if (e.code.startsWith('Arrow')) e.preventDefault();
+    this.keys.add(e.code);
+    this.feed();
+  };
+
+  private readonly up = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+    this.feed();
+  };
+
+  private readonly clear = (): void => {
+    this.keys.clear();
+    this.stick = { x: 0, y: 0 };
+    this.feed();
+  };
+
+  private feed(): void {
+    const on = (...codes: string[]) => (codes.some((c) => this.keys.has(c)) ? 1 : 0), i = this.walk.input;
+    i.x = this.stick.x + on('KeyD') - on('KeyA');
+    i.y = this.stick.y + on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown');
+    i.turn = on('ArrowLeft') - on('ArrowRight');
+    i.run = on('ShiftLeft', 'ShiftRight') === 1 || Math.hypot(this.stick.x, this.stick.y) > 0.97;
+  }
+}
