@@ -40,10 +40,32 @@ export class EarthSea {
   /** 小舟の位置 (x, z) と進む向き (x, z)、航跡の濃さ */
   readonly boat: N = uniform(new THREE.Vector4(0, 0, 0, 1));
   readonly wake: N = uniform(0);
+  /** 1で、夜明け前の暗さになる */
+  readonly night: N = uniform(0);
+  /** 夜空を横切る光。頭の方角と明るさ、尾が伸びる向き（頭の方角と直交）と長さ */
+  readonly meteor: N = uniform(new THREE.Vector4(0, 1, 0, 0));
+  readonly tail: N = uniform(new THREE.Vector4(1, 0, 0, 0.5));
   private readonly dome: THREE.Mesh;
   private readonly sea: THREE.Mesh;
 
   constructor(quality: 'low' | 'medium' | 'high') {
+    /** 帰ってくるカプセルの光と、空に残る尾 */
+    const streak = (d: N): N => {
+      const rel: N = d.sub(this.meteor.xyz).toVar();
+      const along: N = rel.dot(this.tail.xyz).toVar();
+      const across: N = d.dot(this.meteor.xyz.cross(this.tail.xyz)).abs();
+      const u: N = along.div(this.tail.w).clamp(0, 1);
+      const width: N = mix(float(0.0026), float(0.0075), u.pow(0.6));
+      const body: N = across.div(width).pow(1.5).negate().exp().mul(smoothstep(-0.004, 0.004, along)).mul(u.oneMinus().pow(1.25));
+      const head: N = rel.length().toVar();
+      const front: N = smoothstep(0.7, 0.4, d.dot(this.meteor.xyz).oneMinus());
+      const c: N = mix(vec3(5, 3.4, 2.2), vec3(1.6, 0.5, 0.16), smoothstep(0, 0.5, u)).mul(body)
+        .add(vec3(14, 11, 8).mul(head.div(0.0045).pow(1.6).negate().exp()))
+        .add(vec3(0.45, 0.3, 0.2).mul(head.div(0.032).negate().exp()));
+      return c.mul(front).mul(this.meteor.w);
+    };
+    /** 夜明け前の色へ寄せる。東の地平だけ、うすく明るい */
+    const dusk = (c: N): N => mix(c, c.mul(0.05).add(vec3(0.0022, 0.0045, 0.0115)), this.night);
     const sky = (d: N): N => {
       const up: N = d.y.max(0);
       const k: N = d.dot(this.sunDir).clamp(-1, 1);
@@ -72,9 +94,9 @@ export class EarthSea {
       const cover: N = smoothstep(0.0, 0.42, f).mul(smoothstep(0.015, 0.16, d.y)).mul(0.82);
       const warm: N = mix(vec3(0.95, 0.52, 0.34), vec3(1.02, 1.0, 0.98), this.day);
       const lit: N = warm.mul(smoothstep(-0.4, 1, k).mul(0.75).add(0.3)).mul(f.mul(-0.5).add(1.05));
-      c.assign(mix(c, lit, cover));
-      c.addAssign(vec3(1, 0.86, 0.66).mul(smoothstep(0.99994, 0.99998, k)).mul(60).mul(cover.oneMinus()));
-      return vec4(c, 1);
+      c.assign(mix(c, lit, cover.mul(this.night.mul(0.55).oneMinus())));
+      c.addAssign(vec3(1, 0.86, 0.66).mul(smoothstep(0.99994, 0.99998, k)).mul(60).mul(cover.oneMinus()).mul(this.night.oneMinus()));
+      return vec4(dusk(c).add(streak(d).mul(cover.mul(0.5).oneMinus())), 1);
     })();
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(40_000, 48, 32), mat);
     this.dome.frustumCulled = false;
@@ -150,10 +172,11 @@ export class EarthSea {
       // 波頭の明るさ。遠くでは規則正しい点に見えるので消し、近くもむらをつける
       const crest: N = smoothstep(0.15, 0.9, (positionWorld as N).y).mul(smoothstep(190, 40, dist)).mul(mx_noise_float(vec3(flat.mul(0.045), 6)).mul(0.9).add(0.75).max(0));
       const body: N = deep.add(vec3(0.02, 0.1, 0.1).mul(crest).mul(this.day.add(0.35)));
-      const c: N = mix(body, sky(refl.normalize()), F).toVar();
+      const mirror: N = refl.normalize().toVar();
+      const c: N = mix(body, sky(mirror), F).toVar();
       const h: N = this.sunDir.sub(vd).normalize();
       const spec: N = n.dot(h).max(0).pow(mix(float(900), float(160), smoothstep(100, 4000, dist)));
-      c.addAssign(vec3(1, 0.7, 0.42).mul(spec).mul(7).mul(F.add(0.12)));
+      c.addAssign(vec3(1, 0.7, 0.42).mul(spec).mul(7).mul(F.add(0.12)).mul(this.night.oneMinus()));
       // 着水でできた白い泡の輪
       const fr: N = flat.length();
       const fn: N = mx_noise_float(vec3(flat.mul(0.9), 5)).add(mx_noise_float(vec3(flat.mul(3.1), 8)).mul(0.6));
@@ -169,7 +192,10 @@ export class EarthSea {
       // 水平線を空になじませる
       const rim: N = vec3(vd.x, 0.004, vd.z).normalize();
       const haze: N = smoothstep(4000, 26000, dist).mul(0.85);
-      return vec4(mix(c, sky(rim), haze as N) as N, 1);
+      // 光の筋は、波に揺れて縦に伸びた反射になる
+      const glint: N = this.meteor.xyz.sub(vd).normalize();
+      const shine: N = n.dot(glint).max(0).pow(mix(float(420), float(90), smoothstep(60, 3000, dist))).mul(this.meteor.w).mul(this.night);
+      return vec4(dusk(mix(c, sky(rim), haze as N) as N).add(vec3(1, 0.66, 0.4).mul(shine).mul(F.mul(2).add(0.08))), 1);
     })();
     this.sea = new THREE.Mesh(geo, water);
     this.sea.frustumCulled = false;
