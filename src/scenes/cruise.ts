@@ -29,7 +29,7 @@ const GALAXY = galaxyTilt(new THREE.Vector3(0.12, -0.16, -1), new THREE.Vector3(
 /** 「かなた」の外側までのすき間。芯の筒、居住区の輪、行ける範囲の球の、いちばん近いもの */
 function hull(x: number, y: number, z: number): number {
   const r = Math.hypot(x, y), end = Math.max(0, z - 80, -72 - z);
-  const core = Math.hypot(Math.max(0, r - (z < 12 ? 15 : 8.5)), end) || r - (z < 12 ? 15 : 8.5);
+  const core = Math.hypot(Math.max(0, r - (z < 12 ? 15 : 6.6)), end) || r - (z < 12 ? 15 : 6.6);
   return Math.min(core, Math.hypot(r - RING_RADIUS, z - RING_Z) - 6.5, 260 - Math.hypot(r, z));
 }
 
@@ -221,6 +221,14 @@ export class CruiseScene extends SpaceScene {
     w.clear = hull;
     this.ship.setTime(w.clock + 60);
     this.earthTag.opacity = 1;
+    // 命綱をつけて点検する乗員。近づくと手を振る
+    const c = w.clock, body = this.walkerOut.group, waist = new THREE.Vector3(-3.6, 6.2, 36.4);
+    const near = 1 - smooth(Math.hypot(w.x - waist.x, w.y - waist.y, w.z - waist.z), 12, 20);
+    this.tether.visible = body.visible = true;
+    body.rotation.set(0.16 + 0.05 * Math.sin(c * 0.43), 0.45 + 0.12 * Math.sin(c * 0.2), 0.24 + 0.06 * Math.sin(c * 0.31));
+    body.position.copy(waist).sub(new THREE.Vector3(0, 1, -0.1).applyEuler(body.rotation));
+    this.walkerOut.pose(0.9 + 0.2 * Math.sin(c * 0.6), 0.5);
+    this.walkerOut.wave(c, near * smooth(Math.sin(c * 0.5), -0.5, 0.1));
     s.cut = 94;
     s.control = 'look';
     s.position.set(w.x, w.y, w.z);

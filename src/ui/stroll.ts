@@ -8,6 +8,8 @@ import { phrases } from './phrase';
 interface Spot {
   name: string;
   at: [x: number, z: number];
+  /** 重さのない所での高さ */
+  y?: number;
   /** 最初に向く先 */
   look: [x: number, z: number];
   indoors?: boolean;
@@ -68,10 +70,12 @@ const HUB: readonly Spot[] = [
 const EVA: readonly Spot[] = [
   { name: '全体', at: [95, 105], look: [0, 12], indoors: true },
   { name: '回る輪', at: [58, 48], look: [36, 24], indoors: true },
+  { name: '船外の乗員', at: [-1.4, 40.6], y: 6.9, look: [-3.3, 36.4], indoors: true },
   { name: '機首', at: [22, 104], look: [0, 66], indoors: true },
   { name: 'エンジン', at: [26, -100], look: [0, -58], indoors: true },
 ];
 const ORBIT: typeof NOTES = [
+  [-3.6, 36.4, 9, '船体を点検する乗員。命綱1本で、船とつながっています。'],
   [0, 80, 32, '機首の着陸船「いさご」。火星に着くと、ここから離れて降ります。'],
   [0, -68, 42, '3基のエンジンと、推進剤のタンク。出発のときと、火星に着くときに使います。'],
   [40, 26, 38, '回る居住区。1分に3回まわり、内側の床に重さを生みます。'],
@@ -249,6 +253,7 @@ export class Stroll {
   private go(s: Spot): void {
     this.walk.ground = s.room ? this.parlour : this.outside;
     this.walk.place(...s.at, Math.atan2(s.at[0] - s.look[0], s.at[1] - s.look[1]), s.indoors, s.room);
+    this.walk.y = s.y ?? 0;
   }
 
   private setHour(h: Hour): void {
