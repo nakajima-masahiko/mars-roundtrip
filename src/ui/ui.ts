@@ -14,6 +14,7 @@ const ICON = {
   next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.500 5H19v14h-2.500zM5 5v14l10.500-7z"/></svg>',
   on: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4.500v-15L8 9zM15.500 8.200v7.600a4.500 4.500 0 0 0 0-7.600zM15.500 4.300v2a6.500 6.500 0 0 1 0 11.400v2a8.500 8.500 0 0 0 0-15.400z"/></svg>',
   off: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4.500v-15L8 9zM21 9.400 19.600 8 17.500 10.100 15.400 8 14 9.400l2.100 2.100-2.100 2.100 1.400 1.400 2.100-2.100 2.100 2.100 1.400-1.400-2.100-2.100z"/></svg>',
+  photo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7.4 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.400L15 4zm3 4.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"/></svg>',
   menu: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 10h2v7h-2zM11 6.500h2v2h-2zM12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z"/></svg>',
 };
 
@@ -38,6 +39,8 @@ export class UI {
     $('prev').innerHTML = ICON.prev;
     $('next').innerHTML = ICON.next;
     $('menu').innerHTML = ICON.menu;
+    $('photo').innerHTML = `${ICON.photo}<span>写真に残す</span>`;
+    $('photo').addEventListener('click', () => void this.photo());
     this.segments = CHAPTERS.map((c) => {
       const i = document.createElement('i');
       i.style.setProperty('--w', String(c.duration));
@@ -179,6 +182,41 @@ export class UI {
     this.setPlaying(!this.app.playing);
   }
 
+  /** 景色を画像にして、共有の画面（スマートフォン）か、ファイルの保存へ渡す */
+  private async photo(): Promise<void> {
+    const button = $<HTMLButtonElement>('photo');
+    if (button.disabled || this.app.waiting) return;
+    button.disabled = true;
+    try {
+      const blob = await this.app.photo();
+      if (!blob) throw new Error('画像を作れませんでした');
+      const p = locate(this.app.time);
+      const file = new File([blob], `mars-${p.index + 1}-${formatClock(this.app.time).replace(':', '-')}.jpg`, { type: blob.type });
+      if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] });
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(file);
+        a.download = file.name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+        this.toast('画像を保存しました');
+      }
+    } catch (e) {
+      // 共有の画面を閉じただけのときは、何も伝えない
+      if ((e as Error).name !== 'AbortError') this.toast('画像を保存できませんでした');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  private toast(text: string): void {
+    const el = $('toast');
+    el.textContent = text;
+    el.classList.add('on');
+    setTimeout(() => el.classList.remove('on'), 2600);
+  }
+
   private toggleSound(): void {
     this.sound.toggle();
     this.refreshButtons();
@@ -247,6 +285,7 @@ export class UI {
     const quiet = this.hideAll || ended || (app.playing && performance.now() - this.lastInput > 4200);
     document.body.classList.toggle('quiet', quiet);
     $('recenter').hidden = !app.view.moved;
+    $('photo').hidden = app.playing || app.waiting || ended;
 
     // 場面の始まりに、題と日付を出す
     const show = !app.waiting && !ended && !this.hideAll && p.local > 0.7 && p.local < 4.6 ? p.index : -1;

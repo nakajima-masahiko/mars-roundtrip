@@ -389,7 +389,9 @@ export async function createRocks(field: HeightField, density: number): Promise<
     for (let variant = 0; variant < 3; variant++) {
       await breathe();
       const n = Math.round((s.count * density) / 3);
-      const mesh = new THREE.InstancedMesh(rockGeometry(100 + k * 10 + variant * 3, s.detail), mat, n);
+      const geometry = rockGeometry(100 + k * 10 + variant * 3, s.detail);
+      // 方角ごとに分けておき、画面に入らない岩は描かない
+      const parts: THREE.Matrix4[][] = [[], [], [], [], [], []];
       let i = 0, guard = 0;
       while (i < n && guard++ < n * 20) {
         const a = r() * Math.PI * 2;
@@ -403,13 +405,18 @@ export async function createRocks(field: HeightField, density: number): Promise<
         e.set((r() - 0.5) * 0.5, r() * 7, (r() - 0.5) * 0.5);
         const w = size * (0.75 + r() * 0.5);
         m.compose(new THREE.Vector3(x, field.at(x, z) + size * 0.16, z), q.setFromEuler(e), new THREE.Vector3(w, size * (0.6 + r() * 0.5), size));
-        mesh.setMatrixAt(i++, m);
+        parts[Math.min(5, Math.floor((a / (Math.PI * 2)) * 6))]!.push(m.clone());
+        i++;
       }
-      mesh.count = i;
-      mesh.castShadow = s.shadow;
-      mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
-      group.add(mesh);
+      for (const list of parts) {
+        if (!list.length) continue;
+        const mesh = new THREE.InstancedMesh(geometry, mat, list.length);
+        list.forEach((t, j) => mesh.setMatrixAt(j, t));
+        mesh.computeBoundingSphere();
+        mesh.castShadow = s.shadow;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+      }
     }
   }
   return group;

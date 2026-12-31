@@ -144,6 +144,17 @@ export class App {
     for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
   }
 
+  /** いまの景色を、操作部や字幕の入らない写真にする */
+  photo(): Promise<Blob | null> {
+    this.engine.sharpen(innerWidth, innerHeight);
+    this.draw(0);
+    // 画素は、描いたのと同じ処理の中で受け取る必要がある
+    const blob = new Promise<Blob | null>((done) => this.engine.renderer.domElement.toBlob(done, 'image/jpeg', 0.93));
+    this.resize();
+    this.draw(0);
+    return blob;
+  }
+
   /** いまの画面を画像にする（描画と同じ処理の中で読み出す） */
   capture(): Promise<string> {
     this.draw(0);

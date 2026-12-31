@@ -74,6 +74,9 @@ test('出発、一時停止、場面の移動、音の切り替えができる',
   await page.waitForFunction(() => (window as any).__app.time > 0.5);
   await page.keyboard.press(' ');
   await expect(page.locator('#play')).toHaveAttribute('aria-label', '再生');
+  const saved = page.waitForEvent('download');
+  await page.locator('#photo').click();
+  expect((await saved).suggestedFilename()).toMatch(/^mars-1-0-\d\d\.jpg$/);
   await page.keyboard.press('Shift+ArrowRight');
   await expect(page.locator('#now')).toContainText('地球出発');
   await page.locator('#now').click();
