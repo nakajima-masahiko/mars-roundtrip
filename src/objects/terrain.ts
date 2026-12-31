@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, attribute, cameraPosition, float, mix, mx_noise_float, normalMap, positionWorld, smoothstep, texture, varying, vec2, vec3 } from 'three/tsl';
+import { TRACKS, trackMap } from './tracks';
 import { breathe, clamp, ease, rng, smooth } from '../core/math';
 import type { Quality } from '../core/quality';
 
@@ -298,6 +299,8 @@ export async function createGround(field: HeightField, quality: Quality, wind: {
     const c = Math.cos(r), n = Math.sin(r);
     return texture(pits, vec2(p.x.mul(c).sub(p.z.mul(n)), p.x.mul(-n).sub(p.z.mul(c))).div(s)) as N;
   };
+  const tracks = await trackMap(quality.level === 'low' ? 1024 : 2048);
+  await breathe();
   // 大きさと向きの違う2枚を重ねて、くり返しを目立たなくする
   const pitA = aerial(1430, 0.7), pitB = aerial(6100, 2.3);
   const pitC = quality.level === 'low' ? undefined : aerial(390, 1.6);
@@ -316,6 +319,8 @@ export async function createGround(field: HeightField, quality: Quality, wind: {
     // 37 m ごとのくり返しは、上空から見ると格子に見えるので消す
     base.mulAssign(mix(mid.b.mul(0.5).add(0.75), float(1), smoothstep(150, 520, dist)));
     base.mulAssign(w.mul(0.14).oneMinus());
+    // わだちと足跡
+    base.mulAssign((texture(tracks, p.xz.sub(vec2(TRACKS.x, TRACKS.z)).div(TRACKS.size)) as N).r.sub(0.5).mul(1.5).add(1));
     base.mulAssign(mix(float(1), pitA.b.add(pitB.b).mul(0.75).add(0.25), high));
     if (pitC) base.mulAssign(mix(float(1), pitC.b.mul(1.1).add(0.45), high.mul(0.6)));
     // 砂嵐のとき、地面をはうように流れる砂の筋
