@@ -38,12 +38,7 @@ export class StayScene extends TourScene {
 
   async load(): Promise<void> {
     this.site = await marsSite(this.ctx);
-    this.site.scene.add(this.earth, this.moon, this.earthTag.sprite);
-    this.hideEarth();
-  }
-
-  private hideEarth(): void {
-    this.earth.visible = this.moon.visible = this.earthTag.sprite.visible = false;
+    this.site.evening.add(this.earth, this.moon, this.earthTag.sprite);
   }
 
   override get views(): THREE.Scene[] {
@@ -95,7 +90,7 @@ export class StayScene extends TourScene {
     s.control = 'orbit';
     s.pitch = [-0.25, 1.3];
     s.up.set(0, 1, 0);
-    this.hideEarth();
+    site.evening.visible = false;
     let fade = 0;
     for (const c of [0, 22, 38, 56, 74, 90, 110]) fade = Math.max(fade, 1 - Math.min(1, Math.abs(t - c) / 0.8));
     s.fade = ease(fade);
@@ -216,7 +211,7 @@ export class StayScene extends TourScene {
       s.exposure = lerp(1.35, 2.1, u);
       const seen = smooth(u, 0.55, 0.75);
       const from = s.position;
-      this.earth.visible = this.moon.visible = seen > 0.01;
+      site.evening.visible = seen > 0.01;
       this.earth.position.copy(from).addScaledVector(EARTH_DIR, 40_000);
       this.earth.scale.setScalar(1500 * seen);
       // 月は地球のすぐ横に、小さな点で見える
@@ -232,6 +227,6 @@ export class StayScene extends TourScene {
 
   override beforeRender(camera: THREE.PerspectiveCamera): void {
     this.site.prepare(camera);
-    if (this.earthTag.sprite.visible) this.earthTag.update(camera);
+    if (this.site.evening.visible) this.earthTag.update(camera);
   }
 }

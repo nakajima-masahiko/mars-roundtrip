@@ -115,6 +115,7 @@ export class AscentScene extends SpaceScene {
     site.blast.time.value = t;
     site.storm.mesh.visible = site.trail.mesh.visible = false;
     site.sky.brightness.value = 0;
+    site.evening.visible = false;
     site.scene.environmentIntensity = 0.4;
     site.base.setGrow(1);
     site.base.dish.rotation.set(-0.5, 1.4, 0);

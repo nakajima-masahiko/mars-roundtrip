@@ -165,6 +165,10 @@ function mottle(size: number): THREE.DataTexture {
 }
 
 /** 上空から見たときの、大小のクレーターと丘（つなぎ目なし）。RG に傾き、B に明るさ */
+let craters: THREE.DataTexture | undefined;
+/** 大小のクレーター。rg が法線、b が高さ。上空から見た地面と、軌道から見た火星で共用する */
+export const craterMap = (): THREE.DataTexture => (craters ??= craterTile(512));
+
 function craterTile(size: number): THREE.DataTexture {
   const h = new Float32Array(size * size);
   const r = rng(58);
@@ -277,7 +281,7 @@ export async function createGround(field: HeightField, quality: Quality, wind: {
   };
   const fine = tex(5.3, 0.4), mid = tex(37, 1.1);
   await breathe();
-  const pits = craterTile(512);
+  const pits = craterMap();
   await breathe();
   const aerial = (s: number, r: number): N => {
     const c = Math.cos(r), n = Math.sin(r);
