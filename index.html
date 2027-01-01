@@ -3,6 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+// 古い版の入り口が端末に残っていて、読み込むファイルがもう無いときは、1度だけ開き直す
+addEventListener('error', function (e) {
+  if (e.target && e.target.tagName === 'SCRIPT' && !sessionStorage.getItem('mars-reopened')) {
+    sessionStorage.setItem('mars-reopened', '1');
+    location.reload();
+  }
+}, true);
+</script>
 <title>近未来火星往復旅行</title>
 <meta name="claude:search" content="2035年に地球を出発し、火星に滞在して2038年に帰ってくる有人往復旅行の3Dツアー。約9分の自動再生で、一時停止、視点の回転、タイムラインでの移動ができる。暗い宇宙を背景に、宇宙船、地球、火星、基地を写実的に描く。">
 <meta name="description" content="2035年に地球を出発し、火星に553日滞在して帰ってくる。953日の旅を9分で体験する3Dツアーです。">

@@ -1,5 +1,6 @@
 import type { Assets } from './core/assets';
 import type { Engine } from './core/engine';
+import { backoff } from './core/retry';
 import { DURATION, locate, missionDay, type SceneId, type TourPoint } from './core/tour';
 import type { ViewControl } from './core/view';
 import type { Walk } from './core/walk';
@@ -21,7 +22,10 @@ export class App {
   walk: Walk | null = null;
   onFrame: (p: TourPoint, day: number, shot: Shot | null, scene: TourScene | null) => void = () => {};
   onWalk: (w: Walk) => void = () => {};
-  onError: (e: unknown) => void = () => {};
+  /** 場面を用意できなかったとき。needed は、いま見ている場面かどうか */
+  onError: (e: unknown, failures: number, needed: boolean) => void = () => {};
+  /** 用意できなかった場面の、続けて失敗した回数と、次に試す時刻 */
+  private troubles = new Map<SceneId, { count: number; until: number }>();
   private scenes = new Map<SceneId, { promise: Promise<TourScene>; ready?: TourScene }>();
   /** 再生中のフレーム時間の平均（ミリ秒） */
   frameMs = 0;
@@ -49,17 +53,34 @@ export class App {
           s.beforeRender(this.engine.camera);
           for (const v of s.views) await this.engine.compile(v);
           entry.ready = s;
+          this.troubles.delete(id);
           return s;
         }),
       };
       entry.promise.catch((err) => {
         this.scenes.delete(id);
-        this.onError(err);
+        const count = (this.troubles.get(id)?.count ?? 0) + 1;
+        this.troubles.set(id, { count, until: performance.now() + backoff(count) });
+        this.onError(err, count, id === this.sceneId);
       });
       e = entry;
       this.scenes.set(id, e);
     }
     return e.promise;
+  }
+
+  /** いま見ている場面が読み込めず、やり直しを待っているか */
+  get stalled(): boolean {
+    return this.waiting && this.troubles.has(this.sceneId);
+  }
+
+  /** 通信が戻ったら、待たずにすぐ試す */
+  hurry(): void {
+    for (const t of this.troubles.values()) t.until = 0;
+  }
+
+  private canTry(id: SceneId): boolean {
+    return performance.now() >= (this.troubles.get(id)?.until ?? 0);
   }
 
   get sceneId(): SceneId {
@@ -117,7 +138,7 @@ export class App {
 
   private prepareNext(p: TourPoint): void {
     const next = locate(p.chapter.start + p.chapter.duration + 0.01).chapter.id;
-    if (!this.scenes.has(next) && (p.local > 2 || !this.playing)) void this.prepare(next).catch(() => {});
+    if (!this.scenes.has(next) && this.canTry(next) && (p.local > 2 || !this.playing)) void this.prepare(next).catch(() => {});
   }
 
   /** 歩く人の目から見た基地を描く */
@@ -143,7 +164,7 @@ export class App {
     const day = missionDay(p);
     const entry = this.scenes.get(p.chapter.id);
     const scene = entry?.ready ?? null;
-    if (!entry) void this.prepare(p.chapter.id).catch(() => {});
+    if (!entry && this.canTry(p.chapter.id)) void this.prepare(p.chapter.id).catch(() => {});
     this.waiting = !scene;
     let shot: Shot | null = null;
     if (scene) {

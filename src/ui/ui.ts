@@ -388,6 +388,8 @@ export class UI {
     if (!app.waiting) this.waitFrom = 0;
     else this.waitFrom ||= performance.now();
     const wait = $('wait');
+    const waitText = app.stalled ? '通信が戻るのを待っています' : '場面を準備しています';
+    if (wait.textContent !== waitText) wait.textContent = waitText;
     const brief = !this.waitFrom || performance.now() - this.waitFrom < 500;
     if (!brief) {
       // これから始まる場面の絵を、ぼかして敷いておく
