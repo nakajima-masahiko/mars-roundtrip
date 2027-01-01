@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import type { Ground, Walk } from '../core/walk';
+import type { Folk, Ground, Walk } from '../core/walk';
 import { breathe, ease, lerp, ramp, smooth, track } from '../core/math';
 import { environment } from '../objects/env';
 import { createFullShip, type FullShip } from '../objects/fleet';
@@ -14,6 +14,9 @@ import { Footing } from '../objects/footing';
 import { SystemMap } from '../objects/systemmap';
 import { SpaceScene, galaxyTilt } from './space';
 import type { SceneContext, Shot } from './types';
+
+/** 角度を ±π に収める */
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** 回転居住区の床に立たせる。turn が 0 で進む向き、π/2 で +z の壁を向く */
 function stand(g: THREE.Object3D, a: number, z: number, turn: number): void {
@@ -227,8 +230,20 @@ export class CruiseScene extends SpaceScene {
     this.tether.visible = body.visible = true;
     body.rotation.set(0.16 + 0.05 * Math.sin(c * 0.43), 0.45 + 0.12 * Math.sin(c * 0.2), 0.24 + 0.06 * Math.sin(c * 0.31));
     body.position.copy(waist).sub(new THREE.Vector3(0, 1, -0.1).applyEuler(body.rotation));
+    // 話すあいだは、体ごとこちらを向く
+    const chat = ease(w.warmth);
+    body.updateMatrixWorld();
+    if (w.friend) {
+      const eye = body.worldToLocal(new THREE.Vector3(w.x, w.y, w.z));
+      body.rotateY(Math.atan2(eye.x, eye.z) * chat);
+      body.position.copy(waist).sub(new THREE.Vector3(0, 1, -0.1).applyQuaternion(body.quaternion));
+      body.updateMatrixWorld();
+    }
+    const head = body.localToWorld(new THREE.Vector3(0, 1.66, 0));
+    w.folk = [{ id: 'outside', x: head.x, z: head.z, reach: 8, face: [head.x, head.y, head.z] }];
     this.walkerOut.pose(0.9 + 0.2 * Math.sin(c * 0.6), 0.5);
-    this.walkerOut.wave(c, near * smooth(Math.sin(c * 0.5), -0.5, 0.1));
+    this.walkerOut.wave(c, near * smooth(Math.sin(c * 0.5), -0.5, 0.1) * (1 - chat));
+    this.walkerOut.speak(c, chat);
     s.cut = 94;
     s.control = 'look';
     s.position.set(w.x, w.y, w.z);
@@ -242,13 +257,59 @@ export class CruiseScene extends SpaceScene {
     return s;
   }
 
+  /** 話しかけられた人が、手を止めてこちらを向く */
+  private attend(w: Walk): void {
+    const c = w.clock, k = ease(w.warmth);
+    const toward = (x: number, z: number, from: number) => wrap(Math.atan2(w.z - z, w.x - x) - from);
+    if (w.friend === 'sprout') {
+      stand(this.grower.group, 0.125, -1.72, -Math.PI / 2 + toward(0.125 * FLOOR, -1.72, -Math.PI / 2) * k);
+      this.grower.speak(c, k);
+    } else if (w.friend === 'runner') {
+      const g = this.runner.group, lift = 1 - TREADMILL.up / FLOOR;
+      stand(g, TREADMILL.a, TREADMILL.z, toward(TREADMILL.a * FLOOR, TREADMILL.z, 0) * k);
+      g.position.multiply(new THREE.Vector3(lift, lift, 1));
+      this.runner.speak(c, k);
+    } else if (w.friend === 'writer') this.writer.look(-toward(0.226 * FLOOR, 1.62, Math.PI / 2), k);
+    else if (w.friend === 'diners') this.diners.forEach((d, i) => d.look(-toward(SEATS[i]!.a * FLOOR, SEATS[i]!.z, SEATS[i]!.turn), k));
+  }
+
+  /** 居住区で話せる人。at は通路を歩く人の位置 */
+  private folk(at: number): Folk[] {
+    const [p, q] = SEATS as [(typeof SEATS)[number], (typeof SEATS)[number]], x = ((p.a + q.a) / 2) * FLOOR, z = (p.z + q.z) / 2;
+    return [
+      { id: 'helm', x: at * FLOOR, z: -0.42, reach: 2.2 },
+      { id: 'sprout', x: 0.125 * FLOOR, z: -1.72, reach: 2.2 },
+      { id: 'writer', x: 0.226 * FLOOR, z: 1.62, reach: 2.2, face: [0.226 * FLOOR, 1.2, 1.62] },
+      { id: 'diners', x, z, reach: 2.6, face: [x, 1.2, z] },
+      { id: 'runner', x: TREADMILL.a * FLOOR, z: TREADMILL.z, reach: 2.8, face: [TREADMILL.a * FLOOR, 1.62 + TREADMILL.up, TREADMILL.z] },
+    ];
+  }
+
+  /** 通路を行き来する人が歩いた時間と、最後に描いた時刻 */
+  private paced = 0;
+  private seen = 0;
+
   /** 歩く人の目から見た居住区 */
   roam(w: Walk): Shot {
     if (w.site === 'eva') return this.spacewalk(w);
     const s = this.update(37, 300), c = w.clock;
     // 通路の乗員は、端まで行くと引き返す
-    const lap = (c * 0.026) % 1.6, out = lap < 0.8;
-    this.life(c, out ? lap - 0.4 : 1.2 - lap, out ? 0 : Math.PI);
+    const where = () => {
+      const lap = (this.paced * 0.026) % 1.6;
+      return lap < 0.8 ? ([lap - 0.4, 0] as const) : ([1.2 - lap, Math.PI] as const);
+    };
+    // こちらが近くにいると、立ち止まって振り向く
+    const halt = (v: number) => Math.max(w.friend === 'helm' ? ease(w.warmth) : 0, 1 - smooth(Math.hypot(w.x - v * FLOOR, w.z + 0.42), 1.7, 2.6));
+    this.paced += Math.min(0.1, Math.max(0, c - this.seen)) * (1 - halt(where()[0]));
+    this.seen = c;
+    const [at, heading] = where(), still = halt(at);
+    this.life(c, at, heading);
+    if (still > 0) {
+      stand(this.walker.group, at, -0.42, heading + wrap(Math.atan2(w.z + 0.42, w.x - at * FLOOR) - heading) * still);
+      this.walker.speak(w.friend === 'helm' ? c : 0, still);
+    }
+    this.attend(w);
+    w.folk = this.folk(at);
     for (const o of this.beyond) o.visible = true;
     const a = w.x / FLOOR, r = FLOOR - w.eye, up = Math.sin(w.pitch), flat = Math.cos(w.pitch);
     const x = -Math.sin(w.yaw) * flat, z = -Math.cos(w.yaw) * flat;

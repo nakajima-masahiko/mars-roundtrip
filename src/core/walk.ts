@@ -4,8 +4,12 @@ import { clamp } from './math';
 
 export type Hour = 'morning' | 'evening' | 'night';
 
-/** 基地で話せる人 */
-export type FolkId = 'patrol' | 'ice' | 'radio' | 'plant' | 'medic' | 'captain' | 'shogi' | 'song' | 'tea';
+/** 話せる人。火星の基地、船の居住区、重さのない通路、船の外の順 */
+export type FolkId =
+  | 'patrol' | 'ice' | 'radio' | 'plant' | 'medic' | 'captain' | 'shogi' | 'song' | 'tea'
+  | 'helm' | 'sprout' | 'writer' | 'diners' | 'runner'
+  | 'water' | 'upside' | 'window'
+  | 'outside';
 export interface Folk {
   id: FolkId;
   x: number;
@@ -96,14 +100,19 @@ export class Walk {
     Object.assign(this, { x, z, yaw, indoors, room, pitch: 0, lift: 0, vx: 0, vz: 0, vy: 0, dim: 1, seat: null });
   }
 
+  /** 重さのない所にいるか */
+  get floating(): boolean {
+    return this.site === 'departure' || this.site === 'eva';
+  }
+
   /** 近くにいて、こちらの正面にいる人 */
   get near(): Folk | null {
-    if (this.seat || this.site !== 'stay') return null;
-    const a = this.yaw + this.lean;
+    if (this.seat) return null;
+    const a = this.yaw + this.lean, flat = this.floating ? Math.cos(this.pitch) : 1, up = this.floating ? Math.sin(this.pitch) : 0;
     let best: Folk | null = null, least = Infinity;
     for (const p of this.folk) {
-      const dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz);
-      const ahead = (-Math.sin(a) * dx - Math.cos(a) * dz) / Math.max(d, 1e-6);
+      const dx = p.x - this.x, dz = p.z - this.z, dy = this.floating && p.face ? p.face[1] - this.y : 0, d = Math.hypot(dx, dy, dz);
+      const ahead = (-Math.sin(a) * flat * dx + up * dy - Math.cos(a) * flat * dz) / Math.max(d, 1e-6);
       // 正面に近い人を優先する
       const score = d * (1.6 - ahead);
       if (d < p.reach && (ahead > 0.45 || d < 0.9) && score < least) [best, least] = [p, score];
@@ -136,7 +145,7 @@ export class Walk {
     const turn = Math.atan2(Math.sin(to), Math.cos(to));
     this.yaw += turn * k;
     // 下に文が出るときは、相手の顔が上のほうに見えるよう、少し見下ろす
-    const aim = Math.atan2(fy - EYE, Math.hypot(this.x - fx, this.z - fz)) - (this.aside ? 0.05 : 0.2);
+    const aim = Math.atan2(fy - (this.floating ? this.y : EYE), Math.hypot(this.x - fx, this.z - fz)) - (this.aside ? 0.05 : 0.2);
     this.pitch += (aim - this.pitch) * k;
     if (Math.abs(turn) < 0.01 && Math.abs(this.pitch - aim) < 0.01) this.facing = false;
   }
@@ -189,6 +198,7 @@ export class Walk {
     this.attend(dt);
     if (this.seat) return this.ride(dt);
     this.yaw += this.input.turn * dt * 1.6;
+    if (this.floating) this.hold(dt);
     if (this.site === 'departure') return this.drift(dt);
     if (this.site === 'eva') return this.soar(dt);
     const n = Math.max(1, Math.hypot(this.input.x, this.input.y));
@@ -215,6 +225,15 @@ export class Walk {
       }
       else this.stride += (Math.round(this.stride / Math.PI) * Math.PI - this.stride) * (1 - Math.exp(-dt * 6));
     }
+  }
+
+  /** 話しているあいだは、流れていかないように体を止める */
+  private hold(dt: number): void {
+    if (!this.talking || Math.hypot(this.input.x, this.input.y, this.input.lift) > 0.05) return;
+    const k = Math.exp(-dt * 4);
+    this.vx *= k;
+    this.vz *= k;
+    this.rise *= k;
   }
 
   /** 重さのない通路を漂う。見ているほうへ進み、手を離しても流れ続け、壁でゆっくり跳ね返る */

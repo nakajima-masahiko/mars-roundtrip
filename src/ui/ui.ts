@@ -100,6 +100,7 @@ export class UI {
     $('now').addEventListener('click', () => this.openScenes());
     $('walk').addEventListener('click', () => void this.goWalking());
     $('walkend').addEventListener('click', () => void this.goWalking());
+    $('shipend').addEventListener('click', () => void this.goWalking('cruise'));
     const scenes = $<HTMLDialogElement>('scenes');
     scenes.addEventListener('click', (e) => e.target === scenes && scenes.close());
 

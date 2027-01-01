@@ -97,11 +97,11 @@ h1 { font-size: clamp(38px, 7.4vw, 92px); line-height: 1.12; font-weight: 700; l
 .nb { white-space: nowrap; }
 #go { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
 #go button { margin: 0; }
-#startsound, #resume, #pick, #walkend, #share { height: 56px; border-radius: 28px; padding: 0 22px; background: rgba(38, 42, 50, 0.78); }
+#startsound, #resume, #pick, #walkend, #shipend, #share { height: 56px; border-radius: 28px; padding: 0 22px; background: rgba(38, 42, 50, 0.78); }
 #resume { display: grid; align-content: center; line-height: 1.25; }
 #resume[hidden] { display: none; }
 #resume small { font-size: 13px; color: var(--ink); opacity: 0.85; }
-#startsound:hover, #resume:hover, #pick:hover, #walkend:hover, #share:hover { background: rgba(70, 76, 88, 0.85); }
+#startsound:hover, #resume:hover, #pick:hover, #walkend:hover, #shipend:hover, #share:hover { background: rgba(70, 76, 88, 0.85); }
 #outro { background: linear-gradient(transparent 35%, rgba(0, 0, 0, 0.72)); justify-items: center; text-align: center; padding: 24px 24px calc(var(--b) + 6vh); animation: in 2s; }
 #outro h2 { font-size: clamp(32px, 5vw, 60px); line-height: 1.2; }
 #outro p { margin-top: 10px; }
@@ -239,7 +239,7 @@ body.walking:has(#stroll.talking) #tilt, #stroll.talking #spots, #stroll.talking
   h1 { font-size: 34px; }
   #intro p { margin-top: 8px; }
   #go { margin-top: 12px; }
-  #start, #startsound, #resume, #again, #pick, #walkend, #share { height: 46px; }
+  #start, #startsound, #resume, #again, #pick, #walkend, #shipend, #share { height: 46px; }
   #outro { padding-bottom: calc(var(--b) + 10px); }
   #outro h2 { font-size: 26px; }
   #outro p { margin-top: 2px; font-size: 14px; }
