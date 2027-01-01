@@ -167,7 +167,7 @@ export class LandingScene extends SpaceScene {
     body.visible = true;
     body.position.set(PAD.x - 900 * drift ** 1.4, rest + h, PAD.z + 260 * drift ** 1.4);
     body.rotation.set(0.05 * sway * Math.sin(t * 0.9), 0.6, -0.16 * sway + 0.03 * sway * Math.sin(t * 1.3));
-    site.lander.setLegs(smooth(t, 40.5, 43.5));
+    site.lander.setLegs(ramp(t, 40.6, 44.6));
     const on = smooth(t, 26.4, 27.4) * (1 - smooth(t, 53.2, 53.7));
     const flick = 1 + 0.06 * Math.sin(t * 43) + 0.05 * Math.sin(t * 71);
     site.lander.plumes.group.visible = on > 0.001;
