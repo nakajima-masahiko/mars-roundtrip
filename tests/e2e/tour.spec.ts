@@ -216,6 +216,58 @@ test('火星の基地を歩いて、旅に戻れる', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('基地の人に話しかけて、暮らしの話を聞ける', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = watch(page);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto(`${BASE}&t=300`);
+  await page.waitForFunction(() => (window as any).__app?.time > 300.1, null, { timeout: 60_000 });
+  await lighten(page);
+  await page.keyboard.press(' ');
+  await page.locator('#now').click();
+  await page.locator('#walk').click();
+  await page.waitForFunction(() => (window as any).__app.walk, null, { timeout: 60_000 });
+  for (const [spot, people] of [['氷の櫓', ['ice']], ['アンテナ', ['radio']], ['温室の中', ['plant', 'medic']], ['談話室', ['captain', 'shogi', 'song', 'tea']]] as const) {
+    await page.locator('#spots button', { hasText: spot }).click();
+    await page.waitForFunction((id) => (window as any).__app.walk.folk.some((f: any) => f.id === id), people[0], { timeout: 30_000 });
+    // 歩いて行ける所から、全員に話しかけられる
+    const reached = await page.evaluate((ids) => {
+      const w = (window as any).__app.walk, step = w.room ? 0.1 : 0.2, seen = new Set(['0,0']), queue = [[0, 0]], met = new Set();
+      for (const [i, j] of queue) {
+        const x = w.x + i! * step, z = w.z + j! * step;
+        for (const f of w.folk) if (Math.hypot(f.x - x, f.z - z) < f.reach * 0.9) met.add(f.id);
+        if (ids.every((id) => met.has(id)) || queue.length > 60_000) break;
+        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const k = `${i! + a!},${j! + b!}`;
+          if (seen.has(k) || w.ground.solid(x + a! * step, z + b! * step)) continue;
+          seen.add(k);
+          queue.push([i! + a!, j! + b!]);
+        }
+      }
+      return ids.filter((id) => met.has(id));
+    }, [...people]);
+    expect(reached, spot).toEqual([...people]);
+  }
+  await page.evaluate(() => {
+    const w = (window as any).__app.walk, f = w.folk.find((p: any) => p.id === 'captain');
+    w.x = f.x - 1;
+    w.z = f.z + 0.6;
+    w.yaw = Math.atan2(w.x - f.x, w.z - f.z);
+  });
+  await expect(page.locator('#call')).toHaveText('隊長に話しかける', { timeout: 30_000 });
+  await page.locator('#call').click();
+  await expect(page.locator('#talk h2')).toHaveText('隊長');
+  await page.locator('#asks button', { hasText: '砂嵐' }).click();
+  await expect(page.locator('#talkline')).toContainText('空気が薄い');
+  await page.locator('#more').click();
+  await expect(page.locator('#talkline')).toContainText('暗さ');
+  await expect(page.locator('#asks .asked')).toHaveCount(1);
+  await page.locator('#bye').click();
+  await expect(page.locator('#talk')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#leave')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('探査車を運転し、無人ヘリコプターを飛ばせる', async ({ page }) => {
   test.setTimeout(120_000);
   const errors = watch(page);

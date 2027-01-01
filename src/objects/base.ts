@@ -681,6 +681,8 @@ export interface Astronaut {
   wave(t: number, k: number): void;
   /** はしごの上り下り。phase は1段ごとに π 進む */
   climb(phase: number): void;
+  /** 身ぶりをまじえて話す。pose のあとに呼ぶ */
+  speak(t: number, k: number): void;
   /** 両手で胸の前に物を持つ。k で高く掲げる。返すのは手のあいだの高さと奥行き */
   carry(k: number): readonly [number, number];
 }
@@ -906,5 +908,10 @@ export function createAstronaut(accent = true): Astronaut {
       b.rotation.set(-0.75 + 0.35 * up, 0, 0);
     });
   };
-  return { group, pose, point, wave, climb, carry };
+  const speak = (t: number, k: number) => arms.forEach(([a, b], i) => {
+    const g = Math.max(0, Math.sin(t * (i ? 0.9 : 0.63) + (i ? 0 : 2)));
+    a.rotation.x += (-0.25 - 0.55 * g + 0.05 * Math.sin(t * 2.7) * g - a.rotation.x) * k;
+    b.rotation.x += (-0.5 - 0.6 * g - b.rotation.x) * k;
+  });
+  return { group, pose, point, wave, climb, carry, speak };
 }

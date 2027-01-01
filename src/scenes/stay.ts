@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, float, uv, vec3, vec4 } from 'three/tsl';
 import { breathe, clamp, ease, lerp, ramp, smooth, track } from '../core/math';
-import type { Ground, Walk } from '../core/walk';
+import type { FolkId, Ground, Walk } from '../core/walk';
 import { DISH, GREENHOUSE, type Astronaut } from '../objects/base';
 import type { Crew } from '../objects/crew';
 import { environment } from '../objects/env';
@@ -17,6 +17,10 @@ import { marsSite, restHeight, type MarsSite } from './site';
 import { TourScene, type Shot } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+
+/** 外と温室にいる人。描く順に並べる */
+const OUTSIDE: readonly FolkId[] = ['patrol', 'ice', 'radio'];
+const GARDENERS: readonly FolkId[] = ['plant', 'medic'];
 
 /** 最初の一歩の長さ */
 const STEP = 10;
@@ -332,7 +336,9 @@ export class StayScene extends TourScene {
       if (k <= 0) continue;
       const to = Math.atan2(w.x - p.x, w.z - p.z) - group.rotation.y;
       group.rotation.y += Math.atan2(Math.sin(to), Math.cos(to)) * k;
-      site.crew[i]!.wave(c, k * smooth(Math.sin(c * 0.5), -0.5, 0.1));
+      const chat = w.friend === OUTSIDE[i] ? ease(w.warmth) : 0;
+      site.crew[i]!.wave(c, k * smooth(Math.sin(c * 0.5), -0.5, 0.1) * (1 - chat));
+      if (chat) site.crew[i]!.speak(c, chat);
     }
     w.people = site.crew.slice(0, 3).map((m) => [m.group.position.x, m.group.position.z] as const);
     const [g0, g1] = site.gardeners as [Crew, Crew], gy = f.at(GREENHOUSE.x, GREENHOUSE.z) + 0.28;
@@ -343,6 +349,16 @@ export class StayScene extends TourScene {
     g1.group.position.set(GREENHOUSE.x - 11, gy, GREENHOUSE.z + 0.05);
     g1.group.rotation.set(0, Math.PI, 0);
     g1.tend(c);
+    // 話しかけられた人は、手を止めてこちらを向く
+    [g0, g1].forEach((g, i) => {
+      if (w.friend !== GARDENERS[i]) return;
+      const k = ease(w.warmth), to = Math.atan2(w.x - g.group.position.x, w.z - g.group.position.z) - g.group.rotation.y;
+      g.group.rotation.y += Math.atan2(Math.sin(to), Math.cos(to)) * k;
+      g.speak(c, k);
+    });
+    w.folk = w.seat ? [] : w.indoors
+      ? [g0, g1].map((g, i) => ({ id: GARDENERS[i]!, x: g.group.position.x, z: g.group.position.z, reach: 2.6 }))
+      : w.people.map(([x, z], i) => ({ id: OUTSIDE[i]!, x, z, reach: 4 }));
     const rides = w.seat && w.craft === 'rover', d = w.drone;
     if (rides) this.crewOf(site, c, w.seat === 'cab');
     this.devil(site, 0, c, -1080 + ((c * 6) % 900), -470, w.hour === 'morning' ? 1 : 0);
@@ -422,6 +438,8 @@ export class StayScene extends TourScene {
   private visit(w: Walk, s: Shot): Shot {
     this.indoors = true;
     this.lounge.setTime(w.clock, { morning: [0.62, 0.45, 0.3], evening: [0.2, 0.23, 0.29], night: [0.006, 0.006, 0.009] }[w.hour] as [number, number, number]);
+    w.folk = this.lounge.folk;
+    if (w.friend) this.lounge.attend(w.friend, w.clock, w.x, w.z, w.warmth);
     s.cut = 91;
     s.control = 'look';
     s.floor = s.narrow = undefined;
