@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, float, mix, mx_noise_float, normalView, positionLocal, positionViewDirection, uniform, vec3 } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { breathe, ease, lerp, ramp, smooth } from '../core/math';
+import type { Folk, Walk } from '../core/walk';
 import { createCrew, type Crew } from './crew';
 import { Kit, latheGeo } from './kit';
 
@@ -232,6 +233,23 @@ export class Hub {
   }
 
   /** t は、この部屋の場面が始まってからの秒数 */
+  /** 話しかけられた人が、体と顔をこちらへ向ける。setTime のあとに呼ぶ。話せる人の一覧を返す */
+  attend(w: Walk): Folk[] {
+    return (['water', 'upside', 'window'] as const).map((id, i) => {
+      const { body, pivot } = this.crew[i]!;
+      pivot.updateMatrixWorld();
+      if (w.friend === id) {
+        const k = ease(w.warmth), eye = new THREE.Vector3(w.x, w.y, w.z);
+        const yaw = () => { const p = body.group.worldToLocal(eye.clone()); return Math.atan2(p.x, p.z); };
+        pivot.rotateY(yaw() * 0.75 * k);
+        pivot.updateMatrixWorld();
+        body.look(yaw(), k);
+      }
+      const h = body.group.localToWorld(new THREE.Vector3(0, 1.6, 0.05));
+      return { id, x: h.x, z: h.z, reach: 1.7, face: [h.x, h.y, h.z] };
+    });
+  }
+
   setTime(t: number): void {
     this.time.value = t;
     this.set(1, 0);

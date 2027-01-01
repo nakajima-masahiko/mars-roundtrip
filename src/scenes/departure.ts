@@ -106,6 +106,7 @@ export class DepartureScene extends SpaceScene {
     // 浮いているものは、行きつ戻りつ、ゆっくり漂う
     const s = this.update(22 + 3.5 - 3.2 * Math.cos(w.clock * 0.16)), flat = Math.cos(w.pitch);
     w.people = this.hub.people;
+    w.folk = this.hub.attend(w);
     s.cut = 93;
     s.up.set(0.05 * Math.sin(w.clock * 0.21), 1, 0).normalize();
     s.position.set(w.x, w.y + 0.012 * Math.sin(w.clock * 0.7), w.z);

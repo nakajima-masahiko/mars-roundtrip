@@ -302,6 +302,47 @@ test('探査車を運転し、無人ヘリコプターを飛ばせる', async ({
   expect(errors).toEqual([]);
 });
 
+for (const [button, site, t, people] of [
+  ['walkship', 'cruise', 135, ['sprout', 'writer', 'diners', 'runner', 'helm']],
+  ['floatship', 'departure', 86, ['upside', 'window', 'water']],
+  ['evaship', 'eva', 135, ['outside']],
+] as const) test(`船の人と話せる（${site}）`, async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = watch(page);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto(`${BASE}&t=${t}`);
+  await page.waitForFunction((v) => (window as any).__app?.time > v, t + 0.1, { timeout: 60_000 });
+  await lighten(page);
+  await page.keyboard.press(' ');
+  await page.evaluate((id) => document.getElementById(id)!.click(), button);
+  await page.waitForFunction((v) => (window as any).__app.walk?.site === v && (window as any).__app.walk.folk.length, site, { timeout: 60_000 });
+  // 立てる所から、全員に話しかけられる
+  const met = await page.evaluate((ids) => {
+    const w = (window as any).__app.walk, r = w.site === 'eva' ? 5 : 1.4;
+    return ids.filter((who) => {
+      const f = w.folk.find((q: any) => q.id === who);
+      for (let i = 0; i < 32; i++) {
+        const a = (i / 32) * Math.PI * 2, x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r;
+        if (w.site === 'cruise' ? w.ground.solid(x, z) : w.site === 'eva' ? x > -4 || z < f.z : Math.abs(x) > 0.85) continue;
+        Object.assign(w, { x, z, y: w.floating ? f.face[1] : w.y, vx: 0, vz: 0, pitch: 0, yaw: Math.atan2(x - f.x, z - f.z) });
+        if (w.near?.id === who) return true;
+      }
+      return false;
+    });
+  }, [...people]);
+  expect(met).toEqual([...people]);
+  // 最後の人と、実際に話す
+  await page.locator('#call').click();
+  await expect(page.locator('#talk')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__app.walk.friend)).toBe(people.at(-1));
+  await page.locator('#asks button').first().click();
+  await page.locator('#more').click();
+  await expect(page.locator('#asks .asked')).toHaveCount(1);
+  await page.locator('#bye').click();
+  await expect(page.locator('#talk')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test('船の居住区を歩いて、旅に戻れる', async ({ page }) => {
   test.setTimeout(120_000);
   const errors = watch(page);

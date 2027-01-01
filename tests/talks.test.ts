@@ -34,6 +34,20 @@ describe('基地の人との会話', () => {
     w.step(1 / 30);
     expect(w.talking).toBe(false);
   });
+  it('重さのない所では、高さも含めて相手を探し、目の高さから見上げる', () => {
+    const w = new Walk();
+    w.place(0, 0, 0);
+    w.site = 'eva';
+    w.y = 0;
+    w.folk = [{ id: 'outside', x: 0, z: -3, reach: 8, face: [0, 2, -3] }];
+    expect(w.near?.id).toBe('outside');
+    w.y = -12;
+    expect(w.near).toBeNull();
+    w.y = 0;
+    w.greet('outside');
+    pass(w, 2);
+    expect(w.pitch).toBeCloseTo(Math.atan2(2, 3) - 0.2, 1);
+  });
   it('答えは、画面に収まる長さに分けてある', () => {
     for (const t of Object.values(TALKS)) {
       expect(t.asks.length).toBe(3);
