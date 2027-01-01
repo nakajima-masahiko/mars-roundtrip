@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { createCrew, type Crew } from './crew';
-import { rng } from '../core/math';
+import { ease, lerp, ramp, rng } from '../core/math';
 import { Kit, latheGeo, once, type MatName } from './kit';
 import { label } from './surfaces';
 
@@ -37,13 +37,24 @@ function landerBody(): THREE.Group {
     k.box('lamp', 0.12, 1.1, 0.1, { at: [4.6, 0, 5.75], rot: [0, -0.18, 0] });
   });
   // 外付けの箱、配管
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 44; i++) {
     const a = r() * Math.PI * 2;
     if (Math.abs(Math.sin(a)) < 0.35 && Math.cos(a) > 0) continue;
     const z = 1.9 + r() * 4.2;
     const R = 5.25 - ((z - 1.2) / 5) * 0.9;
+    if (Math.abs(Math.cos(2 * a)) < 0.72) { r(); r(); r(); r(); continue; } // 脚の格納場所は空けておく
     k.at({ rot: [0, 0, a] }, () => k.box(r() < 0.55 ? 'hull' : 'metal', 0.18 + r() * 0.3, 0.4 + r(), 0.5 + r() * 1.3, { at: [R, 0, z], rot: [0, -0.18, 0] }));
   }
+  // 着陸脚の格納場所。蝶番の受け、左右の縁、足を受ける台、灯り
+  for (let i = 0; i < 4; i++) k.at({ rot: [0, 0, (i * Math.PI) / 2 + Math.PI / 4] }, () => {
+    for (const y of [-1.25, 1.25]) k.box('hull', 0.75, 0.22, 0.6, { at: [5.48, y, LEG.z] });
+    k.at({ at: [5.0, 0, 2.75], rot: [0, -0.18, 0] }, () => {
+      k.box('dark', 0.1, 2.1, 3.9, { at: [-0.03, 0, 0.1] });
+      for (const y of [-1, 1]) k.box('hull', 0.5, 0.14, 4.1, { at: [0.1, y * 1.06, 0.1] });
+      k.box('hull', 0.5, 2.26, 0.14, { at: [0.1, 0, 2.15] });
+      for (const y of [-1, 1]) k.box('lamp', 0.05, 0.1, 0.34, { at: [0.36, y * 1.06, 1.7] });
+    });
+  });
   // 姿勢制御
   for (let i = 0; i < 4; i++) k.at({ rot: [0, 0, (i * Math.PI) / 2 + Math.PI / 4] }, () => {
     k.box('hullDark', 0.7, 0.9, 1.1, { at: [3.6, 0, 9.4], rot: [0, -0.3, 0] });
@@ -55,6 +66,39 @@ function landerBody(): THREE.Group {
     for (let j = 0; j <= 10; j++) bell.push([0.32 + 0.6 * Math.pow(j / 10, 0.6), -1.1 - (j / 10) * 1.3]);
     k.add('nozzle', latheGeo(bell, 28), { at: [x, y, 0] });
   }
+  return k.build();
+}
+
+/** 着陸脚。蝶番は耐熱面のふちにあり、縮めてから側面のくぼみへ振り上げて格納する */
+const LEG = {
+  x: 5.72, z: 0.4,
+  long: Math.hypot(2.2, 4.7), short: 3.15,
+  down: Math.atan2(-4.7, 2.2), up: Math.PI / 2 + 0.18,
+} as const;
+
+/** 脚の外筒と、蝶番の軸から伸びる2本の支え。+x が足の方向 */
+function legSleeve(): THREE.Group {
+  const k = new Kit();
+  k.rod('hull', [0, 0, 0], [2.75, 0, 0], 0.21, 16);
+  k.rod('hullDark', [2.55, 0, 0], [2.8, 0, 0], 0.25, 16);
+  k.rod('hullDark', [1.85, 0, 0], [2.1, 0, 0], 0.25, 16);
+  k.rod('metal', [0, -1.25, 0], [0, 1.25, 0], 0.17, 14);
+  for (const s of [-1, 1]) k.rod('metal', [0, s * 1.1, 0], [1.95, s * 0.18, 0], 0.085, 10);
+  return k.build();
+}
+
+/** 外筒へ引き込まれる内筒。原点が足首 */
+function legPiston(): THREE.Group {
+  const k = new Kit();
+  k.rod('metal', [-2.75, 0, 0], [0, 0, 0], 0.14, 14);
+  return k.build();
+}
+
+/** 足。原点が足首、-z が足の裏 */
+function legPad(): THREE.Group {
+  const k = new Kit();
+  k.add('hullDark', latheGeo([[0.01, -0.3], [0.7, -0.27], [0.82, -0.16], [0.78, -0.08], [0.2, 0.02], [0.01, 0.02]], 28));
+  k.rod('metal', [0, -0.2, 0], [0, 0.2, 0], 0.16, 12);
   return k.build();
 }
 
@@ -73,28 +117,30 @@ export function createLander(): Lander {
     group.add(d);
   }
 
-  const legs: THREE.Object3D[] = [];
-  for (let i = 0; i < 4; i++) {
-    const L = new Kit();
-    L.rod('metal', [0, 0, 0], [2.9, 0, -4.6], 0.2, 10);
-    L.rod('metal', [0, 0.9, 0.2], [1.9, 0.12, -3], 0.09, 8);
-    L.rod('metal', [0, -0.9, 0.2], [1.9, -0.12, -3], 0.09, 8);
-    L.add('hullDark', latheGeo([[0.05, -4.75], [0.95, -4.68], [1.0, -4.55], [0.2, -4.35]], 24), { at: [2.9, 0, 0] });
-    L.box('hull', 0.5, 1.5, 1.2, { at: [0.05, 0, 0.1] });
-    const hinge = new THREE.Group();
+  const legs = [0, 1, 2, 3].map((i) => {
     const spin = new THREE.Group();
-    const a = (i * Math.PI) / 2 + Math.PI / 4;
-    spin.rotation.z = a;
-    hinge.position.set(5.0, 0, 0.15);
-    hinge.add(L.build());
+    spin.rotation.z = (i * Math.PI) / 2 + Math.PI / 4;
+    const hinge = once('lander-leg', legSleeve);
+    hinge.position.set(LEG.x, 0, LEG.z);
+    const piston = once('lander-piston', legPiston);
+    const pad = once('lander-pad', legPad);
+    hinge.add(piston, pad);
     spin.add(hinge);
     group.add(spin);
-    legs.push(hinge);
-  }
-  const setLegs = (v: number) => legs.forEach((l) => {
-    l.rotation.y = (1 - v) * -2.35;
-    l.visible = v > 0.02;
+    return { hinge, piston, pad };
   });
+  const setLegs = (v: number) => {
+    // 格納は、縮む、振り上がる、の順。終わり際が少し重なる
+    const reach = ease(ramp(v, 0.55, 1)), swing = 1 - ease(ramp(v, 0, 0.72));
+    const length = lerp(LEG.short, LEG.long, reach), angle = lerp(LEG.down, LEG.up, swing);
+    for (const { hinge, piston, pad } of legs) {
+      hinge.rotation.y = -angle;
+      piston.position.x = length;
+      pad.position.x = length;
+      // 足の裏は、開くと地面に、たたむと機体の外側に向く
+      pad.rotation.y = angle - lerp(0, LEG.up, swing);
+    }
+  };
   setLegs(0);
   return { group, setLegs };
 }

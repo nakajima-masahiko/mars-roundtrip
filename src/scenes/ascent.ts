@@ -130,7 +130,7 @@ export class AscentScene extends SpaceScene {
     body.visible = true;
     body.position.set(PAD.x + 0.012 * h * smooth(h, 80, 900), rest + h, PAD.z);
     body.rotation.set(0, 0.6, -0.1 * smooth(h, 100, 700));
-    site.lander.setLegs(1 - smooth(t, 10.5, 13.5));
+    site.lander.setLegs(1 - ramp(t, 13.2, 17.4));
     const on = smooth(t, IGNITE, IGNITE + 0.6);
     const flick = 1 + 0.06 * Math.sin(t * 43) + 0.05 * Math.sin(t * 71);
     site.lander.plumes.group.visible = on > 0.001;
