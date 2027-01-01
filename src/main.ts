@@ -2,6 +2,7 @@ import { App } from './app';
 import { Assets } from './core/assets';
 import { Engine } from './core/engine';
 import { pickQuality } from './core/quality';
+import { retry } from './core/retry';
 import { Sound } from './core/sound';
 import { DURATION, type SceneId } from './core/tour';
 import { ViewControl } from './core/view';
@@ -12,27 +13,39 @@ type SceneClass = new (c: SceneContext) => TourScene;
 
 /** 場面のコードは必要になったときに読み込む */
 const lazy = (get: () => Promise<SceneClass>) => (ctx: SceneContext) => async () => {
-  const S = await get();
+  const S = await retry(get).catch((e: unknown) => { throw new CodeMissing(String(e)); });
   const s = new S(ctx);
   await s.load();
   return s;
 };
+/** 場面のコードが手に入らない。新しい版が公開されて、古いファイルが消えたときに起きる */
+class CodeMissing extends Error {}
 
 /** 歩くあいだの音に使う、もとの場面の時刻と長さ */
 const CALM = { stay: [285, 44], cruise: [131, 13], departure: [83, 6], eva: [158, 11] } as const;
 /** 開始前の画面の背景に使う時刻 */
 const INTRO_TIME = 50;
 
-const FACTORIES: Record<SceneId, (ctx: SceneContext) => () => Promise<TourScene>> = {
-  orbit: lazy(() => import('./scenes/orbit').then((m) => m.OrbitScene)),
-  departure: lazy(() => import('./scenes/departure').then((m) => m.DepartureScene)),
-  cruise: lazy(() => import('./scenes/cruise').then((m) => m.CruiseScene)),
-  arrival: lazy(() => import('./scenes/arrival').then((m) => m.ArrivalScene)),
-  landing: lazy(() => import('./scenes/landing').then((m) => m.LandingScene)),
-  stay: lazy(() => import('./scenes/stay').then((m) => m.StayScene)),
-  ascent: lazy(() => import('./scenes/ascent').then((m) => m.AscentScene)),
-  return: lazy(() => import('./scenes/return').then((m) => m.ReturnScene)),
+const CODE: Record<SceneId, () => Promise<SceneClass>> = {
+  orbit: () => import('./scenes/orbit').then((m) => m.OrbitScene),
+  departure: () => import('./scenes/departure').then((m) => m.DepartureScene),
+  cruise: () => import('./scenes/cruise').then((m) => m.CruiseScene),
+  arrival: () => import('./scenes/arrival').then((m) => m.ArrivalScene),
+  landing: () => import('./scenes/landing').then((m) => m.LandingScene),
+  stay: () => import('./scenes/stay').then((m) => m.StayScene),
+  ascent: () => import('./scenes/ascent').then((m) => m.AscentScene),
+  return: () => import('./scenes/return').then((m) => m.ReturnScene),
 };
+const FACTORIES = Object.fromEntries(Object.entries(CODE).map(([id, get]) => [id, lazy(get)])) as Record<SceneId, ReturnType<typeof lazy>>;
+
+/**
+ * 旅の残りを先に手元へ届ける。コードは全部で約0.3 MBと小さいので、最初にまとめて読む。
+ * こうしておくと、見ている途中で新しい版が公開されても、電波が途切れても、最後まで見られる
+ */
+async function stock(assets: Assets): Promise<void> {
+  await Promise.all(Object.values(CODE).map((get) => retry(get)));
+  await assets.stock();
+}
 
 const memory = {
   get(k: string): string | null {
@@ -79,11 +92,20 @@ async function boot(): Promise<void> {
     }, () => {});
   };
   const ui = new UI(app, sound, awake);
-  let attempts = 0;
-  app.onError = (e) => {
-    console.error(e);
-    if (++attempts >= 4) ui.fail('データを読み込めませんでした。通信の状態を確かめて、もう一度お試しください。');
+  app.onError = (e, failures, needed) => {
+    console.warn('場面を用意できませんでした', e);
+    // 先読みの失敗は、いまの場面に影響しない。間をあけて、やり直す
+    if (!needed) return;
+    // 古い版を開いていたときは、新しい版で同じ所から続ける。くり返さないよう、間をあける
+    const last = Number(memory.get('renewed') ?? 0);
+    if (e instanceof CodeMissing && navigator.onLine && !shot && Date.now() - last > 60_000) {
+      memory.set('renewed', String(Date.now()));
+      if (ui.running) memory.set('resume', String(app.time));
+      if (memory.get('renewed')) return location.reload();
+    }
+    if (failures >= 6) ui.fail('データを読み込めませんでした。通信の状態を確かめて、もう一度お試しください。');
   };
+  addEventListener('online', () => app.hurry());
   assets.onProgress = (d, t) => ui.progress(d, t);
   app.onFrame = (p, day, s, scene) => {
     ui.update(p, day, s, scene);
@@ -136,8 +158,17 @@ async function boot(): Promise<void> {
   }
   app.start(shot);
   if (shot) return;
-  await app.prepare(app.sceneId);
+  // 最初の場面が届かないときは、描画の繰り返しの中でやり直しているので、届くまで待つ
+  for (;;) {
+    try {
+      await app.prepare(app.sceneId);
+      break;
+    } catch {
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
   ui.ready();
+  retry(() => stock(assets), [10_000, 30_000, 60_000]).then(() => { document.documentElement.dataset.stocked = ''; }, (e) => console.warn('先読みを中断しました', e));
   const at = Number(memory.get('at') ?? NaN);
   if (at > 20 && at < DURATION - 15) ui.offerResume(at, memory.get('sound') === '1');
   if (Number.isFinite(resume)) ui.begin(resume);

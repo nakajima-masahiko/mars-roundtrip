@@ -80,6 +80,55 @@ test('途中で開き直すと、続きから見られる', async ({ page }) => 
   expect(errors).toEqual([]);
 });
 
+/** 場面が用意できて、描けるようになるまで待つ */
+const arrive = (page: Page, t: number) => page.evaluate((time) => (window as any).__app.seek(time), t)
+  .then(() => page.waitForFunction((time) => {
+    const app = (window as any).__app;
+    return app.time >= time && !app.waiting && Boolean(app.scenes.get(app.sceneId)?.ready);
+  }, t, { timeout: 60_000 }));
+
+test('先読みが済めば、公開の入れ替えや電波の途切れがあっても続きを見られる', async ({ page, context }) => {
+  await page.goto(BASE);
+  await page.locator('#start:enabled').click({ timeout: 60_000 });
+  await lighten(page);
+  await page.waitForSelector('html[data-stocked]', { state: 'attached', timeout: 60_000 });
+  await context.setOffline(true);
+  await arrive(page, 408);
+  await expect(page.locator('#fallback')).toBeHidden();
+  await expect(page.locator('#now')).toContainText('火星出発');
+});
+
+test('古い版のファイルが消えていたら、同じ所から新しい版で続ける', async ({ page }) => {
+  // 公開の入れ替えで消えたファイルをまねる。開き直したあとは、新しい版なので読める
+  let gone = true;
+  await page.route(/assets\/departure-.*\.js/, (r) => (gone ? r.fulfill({ status: 404 }) : r.continue()));
+  await page.goto(BASE);
+  await page.locator('#start:enabled').click({ timeout: 60_000 });
+  await lighten(page);
+  page.once('framenavigated', () => { gone = false; });
+  await page.evaluate(() => {
+    (window as any).__old = true;
+    (window as any).__app.seek(75);
+  });
+  await page.waitForFunction(() => {
+    const app = (window as any).__app;
+    return !(window as any).__old && app?.time >= 75 && !app.waiting && app.playing;
+  }, null, { timeout: 60_000 });
+  await expect(page.locator('#now')).toContainText('地球出発', { timeout: 60_000 });
+  await expect(page.locator('#fallback')).toBeHidden();
+});
+
+test('素材の読み込みが何度か途切れても、あきらめずに続ける', async ({ page }) => {
+  let left = 5;
+  await page.route(/assets\/valles_height\.bin/, (r) => (left-- > 0 ? r.abort() : r.continue()));
+  await page.goto(BASE);
+  await page.locator('#start:enabled').click({ timeout: 60_000 });
+  await lighten(page);
+  await arrive(page, 186);
+  expect(left).toBeLessThanOrEqual(0);
+  await expect(page.locator('#fallback')).toBeHidden();
+});
+
 test('出発、一時停止、場面の移動、音の切り替えができる', async ({ page }) => {
   const errors = watch(page);
   await page.goto(BASE);
