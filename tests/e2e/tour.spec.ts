@@ -80,6 +80,12 @@ test('途中で開き直すと、続きから見られる', async ({ page }) => 
   expect(errors).toEqual([]);
 });
 
+/** 再生中は数秒で操作部が隠れて更新も止まるので、一時停止して場面の名前を確かめる */
+const expectScene = async (page: Page, title: string) => {
+  await page.evaluate(() => { (window as any).__app.playing = false; });
+  await expect(page.locator('#now')).toContainText(title, { timeout: 30_000 });
+};
+
 /** 場面が用意できて、描けるようになるまで待つ */
 const arrive = (page: Page, t: number) => page.evaluate((time) => (window as any).__app.seek(time), t)
   .then(() => page.waitForFunction((time) => {
@@ -93,9 +99,10 @@ test('先読みが済めば、公開の入れ替えや電波の途切れがあ�
   await lighten(page);
   await page.waitForSelector('html[data-stocked]', { state: 'attached', timeout: 60_000 });
   await context.setOffline(true);
+  await page.waitForSelector('body.quiet', { timeout: 30_000 });
   await arrive(page, 408);
   await expect(page.locator('#fallback')).toBeHidden();
-  await expect(page.locator('#now')).toContainText('火星出発');
+  await expectScene(page, '火星出発');
 });
 
 test('古い版のファイルが消えていたら、同じ所から新しい版で続ける', async ({ page }) => {
@@ -114,7 +121,7 @@ test('古い版のファイルが消えていたら、同じ所から新しい�
     const app = (window as any).__app;
     return !(window as any).__old && app?.time >= 75 && !app.waiting && app.playing;
   }, null, { timeout: 60_000 });
-  await expect(page.locator('#now')).toContainText('地球出発', { timeout: 60_000 });
+  await expectScene(page, '地球出発');
   await expect(page.locator('#fallback')).toBeHidden();
 });
 
