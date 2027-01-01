@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import type { Ground } from '../core/walk';
+import type { Folk, FolkId, Ground } from '../core/walk';
 import { Footing } from './footing';
 import { Fn, abs, floor, fract, hash, mix, mx_noise_float, positionLocal, smoothstep, uniform, uv, vec3 } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -91,6 +91,9 @@ function boardArt(): THREE.CanvasTexture {
 }
 
 /** 基地の談話室。かまぼこ形の部屋で、+z の端に砂嵐の見える丸窓がある */
+/** 話せる人が、crew の何番めか */
+const SEATS: Partial<Record<FolkId, number>> = { shogi: 0, captain: 2, song: 3, tea: 4 };
+
 export class Lounge {
   readonly group = new THREE.Group();
   private readonly time: N = uniform(0);
@@ -355,6 +358,27 @@ export class Lounge {
     const map = new Footing({ x0: 0.3 - R, z0: BACK + 0.2, x1: R - 0.3, z1: FRONT - 0.2 }, 0.1, 0.22);
     await map.trace(this.group, () => 0);
     return { height: () => 0, solid: (x, z, r) => map.solid(x, z, r) };
+  }
+
+  /** 談話室で話せる人と、話しかけられる近さ */
+  get folk(): Folk[] {
+    return (Object.entries(SEATS) as [FolkId, number][]).map(([id, i]) => {
+      const p = this.crew[i]!.group.position;
+      // 腰かけた人は、前へかがんでいる
+      const r = this.crew[i]!.group.rotation.y, seated = id === 'shogi' || id === 'song', lean = id === 'shogi' ? 0.3 : 0.12;
+      return { id, x: p.x, z: p.z, reach: 1.9, face: seated ? [p.x + Math.sin(r) * lean, 1.18, p.z + Math.cos(r) * lean] : [p.x, 1.62, p.z] };
+    });
+  }
+
+  /** 話しかけられた人が、手を止めて x、z のほうを向く。setTime のあとに呼ぶ */
+  attend(id: FolkId, t: number, x: number, z: number, k: number): void {
+    const c = this.crew[SEATS[id] ?? -1];
+    if (!c) return;
+    const g = c.group, to = Math.atan2(x - g.position.x, z - g.position.z) - g.rotation.y, yaw = Math.atan2(Math.sin(to), Math.cos(to)), e = k * k * (3 - 2 * k);
+    if (id === 'captain' || id === 'tea') {
+      g.rotation.y += yaw * e;
+      c.speak(t, e);
+    } else c.look(yaw, e);
   }
 
   /** sky を渡すと、窓の外を砂嵐ではなく、その色の晴れた空にする */

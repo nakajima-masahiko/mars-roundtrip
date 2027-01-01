@@ -4,6 +4,18 @@ import { clamp } from './math';
 
 export type Hour = 'morning' | 'evening' | 'night';
 
+/** 基地で話せる人 */
+export type FolkId = 'patrol' | 'ice' | 'radio' | 'plant' | 'medic' | 'captain' | 'shogi' | 'song' | 'tea';
+export interface Folk {
+  id: FolkId;
+  x: number;
+  z: number;
+  /** 話しかけられる近さ（m） */
+  reach: number;
+  /** 顔の位置。書かなければ、立っている人の高さで、体の真上 */
+  face?: readonly [x: number, y: number, z: number];
+}
+
 /** 歩ける場所。solid は半径 r の円が通れない所、height は足もとの高さ */
 export interface Ground {
   height(x: number, z: number): number;
@@ -58,6 +70,16 @@ export class Walk {
   sight: 'earth' | 'sun' | null = null;
   /** 車がよけるべき人の居場所 */
   people: readonly (readonly [x: number, z: number, y?: number])[] = [];
+  /** いま話しかけられる場所にいる人 */
+  folk: readonly Folk[] = [];
+  /** 話している相手。終えたあとも、warmth が 0 に戻るまで残る */
+  friend: FolkId | null = null;
+  talking = false;
+  /** 相手がこちらへ向き直った度合い */
+  warmth = 0;
+  private facing = false;
+  /** 会話の文が右に出るとき、相手を左へずらして見る角度 */
+  aside = 0;
   /** 運転中に、車の向きからどれだけ横を見ているか */
   look = 0;
   private rest = 0;
@@ -67,12 +89,61 @@ export class Walk {
   private stride = 0;
 
   place(x: number, z: number, yaw: number, indoors = false, room = false): void {
-    this.y = this.rise = 0;
+    this.y = this.rise = this.warmth = 0;
+    this.talking = this.facing = false;
+    this.friend = null;
+    this.folk = [];
     Object.assign(this, { x, z, yaw, indoors, room, pitch: 0, lift: 0, vx: 0, vz: 0, vy: 0, dim: 1, seat: null });
+  }
+
+  /** 近くにいて、こちらの正面にいる人 */
+  get near(): Folk | null {
+    if (this.seat || this.site !== 'stay') return null;
+    const a = this.yaw + this.lean;
+    let best: Folk | null = null, least = Infinity;
+    for (const p of this.folk) {
+      const dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz);
+      const ahead = (-Math.sin(a) * dx - Math.cos(a) * dz) / Math.max(d, 1e-6);
+      // 正面に近い人を優先する
+      const score = d * (1.6 - ahead);
+      if (d < p.reach && (ahead > 0.45 || d < 0.9) && score < least) [best, least] = [p, score];
+    }
+    return best;
+  }
+
+  /** 話し始める。相手のほうへ、ゆっくり向き直る */
+  greet(id: FolkId): void {
+    if (this.friend !== id) this.warmth = 0;
+    this.friend = id;
+    this.talking = this.facing = true;
+  }
+
+  part(): void {
+    this.talking = this.facing = false;
+  }
+
+  /** 会話のあいだの、相手と自分の向き */
+  private attend(dt: number): void {
+    this.warmth = clamp(this.warmth + (this.talking ? dt / 0.8 : -dt / 0.8));
+    if (!this.talking && this.warmth === 0) this.friend = null;
+    const p = this.folk.find((f) => f.id === this.friend);
+    if (!this.talking) return;
+    // 離れたら、会話は終わる
+    if (!p || Math.hypot(p.x - this.x, p.z - this.z) > p.reach * 1.5) return this.part();
+    if (!this.facing) return;
+    const [fx, fy, fz] = p.face ?? [p.x, 1.66, p.z];
+    const to = Math.atan2(this.x - fx, this.z - fz) - this.aside - this.yaw - this.lean, k = 1 - Math.exp(-dt * 5);
+    const turn = Math.atan2(Math.sin(to), Math.cos(to));
+    this.yaw += turn * k;
+    // 下に文が出るときは、相手の顔が上のほうに見えるよう、少し見下ろす
+    const aim = Math.atan2(fy - EYE, Math.hypot(this.x - fx, this.z - fz)) - (this.aside ? 0.05 : 0.2);
+    this.pitch += (aim - this.pitch) * k;
+    if (Math.abs(turn) < 0.01 && Math.abs(this.pitch - aim) < 0.01) this.facing = false;
   }
 
   board(seat: 'cab' | 'chase', craft = this.craft): void {
     this.craft = craft;
+    this.part();
     Object.assign(this, { seat, indoors: false, room: false, look: 0, pitch: 0, lift: 0, dim: 1 });
     const it = this[craft];
     it.trail = it.yaw;
@@ -95,6 +166,7 @@ export class Walk {
 
   turn(yaw: number, pitch: number): void {
     this.rest = 0;
+    this.facing = false;
     if (this.seat) this.look += yaw;
     this.yaw += yaw;
     this.pitch = clamp(this.pitch + pitch, -1.25, 1.35);
@@ -114,6 +186,7 @@ export class Walk {
   step(dt: number): void {
     this.clock += dt;
     this.dim = Math.max(0, this.dim - dt / 0.7);
+    this.attend(dt);
     if (this.seat) return this.ride(dt);
     this.yaw += this.input.turn * dt * 1.6;
     if (this.site === 'departure') return this.drift(dt);

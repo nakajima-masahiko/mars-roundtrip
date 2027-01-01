@@ -38,6 +38,10 @@ export interface Crew {
   rest(t: number): void;
   /** 立って、右手に摘んだものを顔へ寄せる。k が 0 で、前の茎へ手を伸ばす */
   smell(t: number, k: number): void;
+  /** 立って、身ぶりをまじえて話す。k が 1 で、直前の姿勢から完全に移る */
+  speak(t: number, k: number): void;
+  /** 顔だけを、体の正面から yaw の向きへ */
+  look(yaw: number, k: number): void;
   /** 走る */
   run(phase: number): void;
   /** 右手。持ち物をここへ付ける */
@@ -368,6 +372,24 @@ export function createCrew(look: CrewLook): Crew {
       set(0, 0.03, 0.04, -0.62, -1.15, 0.12);
       set(1, -0.05, 0.05, -1.25 + 0.42 * k, -0.45 - 1.62 * k, 0.12 - 0.3 * k);
       neck.rotation.set(0.05 + 0.13 * k + 0.02 * Math.sin(t * 1.5), -0.1 * k, 0.05 * k);
+    },
+    speak(t, k) {
+      const to = (o: THREE.Object3D, x: number, y: number, z: number) => o.rotation.set(o.rotation.x + (x - o.rotation.x) * k, o.rotation.y + (y - o.rotation.y) * k, o.rotation.z + (z - o.rotation.z) * k);
+      const a = Math.max(0, Math.sin(t * 0.9)), b = Math.max(0, Math.sin(t * 0.63 + 2));
+      to(hips, 0.02, 0.04 * Math.sin(t * 0.7), 0);
+      for (const i of [0, 1]) {
+        const g = i ? a : b, s = i ? 1 : -1;
+        to(legs[i]![0], i ? -0.04 : 0.02, 0, 0);
+        to(legs[i]![1], 0.05, 0, 0);
+        to(arms[i]![0], -0.22 - 0.5 * g + 0.06 * Math.sin(t * 2.9) * g, 0, s * (0.1 + 0.1 * g));
+        to(arms[i]![1], -0.55 - 0.75 * g + 0.1 * Math.sin(t * 2.3 + i) * g, 0, 0);
+      }
+      to(neck, 0.03 + 0.06 * Math.sin(t * 2.1) * Math.max(0, Math.sin(t * 0.8)), 0.06 * Math.sin(t * 0.5), 0.03 * Math.sin(t * 0.43));
+    },
+    look(yaw, k) {
+      const y = Math.max(-1.15, Math.min(1.15, yaw));
+      neck.rotation.x += (-0.12 - neck.rotation.x) * k;
+      neck.rotation.y += (y - neck.rotation.y) * k;
     },
     run(p) {
       for (const i of [0, 1]) {

@@ -1,9 +1,10 @@
 import type { App } from '../app';
-import { Walk, type Ground, type Hour } from '../core/walk';
+import { Walk, type FolkId, type Ground, type Hour } from '../core/walk';
 import type { CruiseScene } from '../scenes/cruise';
 import type { DepartureScene } from '../scenes/departure';
 import type { StayScene } from '../scenes/stay';
 import { phrases } from './phrase';
+import { TALKS } from './talks';
 
 interface Spot {
   name: string;
@@ -105,6 +106,68 @@ const button = (text: string, press: () => void, id = ''): HTMLButtonElement => 
   return b;
 };
 
+/** 基地の人との会話。下に文を出し、たずねることを選ぶ */
+class Chat {
+  readonly box = el('section', 'talk');
+  private readonly name = el('h2');
+  private readonly line = el('p', 'talkline');
+  private readonly row = el('div', 'asks');
+  /** もうたずねたこと。次に話しかけたときも覚えている */
+  private readonly asked = new Set<string>();
+  private id: FolkId | null = null;
+
+  constructor(private readonly close: () => void) {
+    this.line.setAttribute('role', 'status');
+    this.box.append(this.name, this.line, this.row);
+    this.box.hidden = true;
+  }
+
+  get open(): boolean {
+    return this.id !== null;
+  }
+
+  start(id: FolkId, hour: Hour): void {
+    this.id = id;
+    const { name, hello } = TALKS[id];
+    this.name.textContent = name;
+    this.box.hidden = false;
+    this.say(typeof hello === 'string' ? hello : hello[hour]);
+    this.choices();
+  }
+
+  end(): void {
+    this.id = null;
+    this.box.hidden = true;
+  }
+
+  private say(text: string): void {
+    this.line.textContent = phrases(text);
+    this.box.scrollTop = 0;
+  }
+
+  private choices(): void {
+    const id = this.id!;
+    const list = TALKS[id].asks.map(({ q, a }, i) => {
+      const key = `${id}${i}`, b = button(q, () => {
+        this.asked.add(key);
+        this.read(a, 0);
+      });
+      b.classList.toggle('asked', this.asked.has(key));
+      if (this.asked.has(key)) b.setAttribute('aria-label', `${q}（もう聞きました）`);
+      return b;
+    });
+    this.row.replaceChildren(...list, button('またあとで', this.close, 'bye'));
+  }
+
+  private read(pages: readonly string[], i: number): void {
+    this.say(pages[i]!);
+    if (i + 1 >= pages.length) return this.choices();
+    const next = button('続きを聞く', () => this.read(pages, i + 1), 'more');
+    this.row.replaceChildren(next);
+    next.focus({ preventScroll: true });
+  }
+}
+
 /** 火星の基地や船の中を、自分で歩くときの操作部 */
 export class Stroll {
   private readonly walk = new Walk();
@@ -119,6 +182,9 @@ export class Stroll {
   private parlour: Ground | null = null;
   private readonly touch = matchMedia('(pointer: coarse)').matches;
   private readonly off = button('降りる', () => this.quit());
+  private readonly chat = new Chat(() => this.walk.part());
+  /** 近くの人に話しかけるボタン */
+  private readonly call = button('', () => this.speak(), 'call');
   private readonly seat = button('', () => this.walk.board(this.walk.seat === 'cab' ? 'chase' : 'cab'));
 
   constructor(private readonly app: App, private readonly leave: () => void, photo: () => void) {
@@ -143,7 +209,8 @@ export class Stroll {
     const hop = button('跳ぶ', () => this.walk.jump(), 'hop');
     const ride = el('div', 'ride');
     ride.append(this.seat, this.off, this.pedals());
-    this.panel.append(top, row, pad, hop, ride, this.note);
+    this.panel.append(top, row, pad, hop, ride, this.note, this.call, this.chat.box);
+    this.call.hidden = true;
     this.note.setAttribute('role', 'status');
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) this.walk.bob = 0;
     this.panel.hidden = true;
@@ -178,6 +245,9 @@ export class Stroll {
 
   stop(): void {
     this.app.walk = null;
+    this.walk.part();
+    this.chat.end();
+    this.panel.classList.remove('talking');
     this.app.view.steer = null;
     this.app.view.reset();
     this.clear();
@@ -196,8 +266,18 @@ export class Stroll {
     this.off.textContent = flying ? '終える' : '降りる';
     const other = w.seat === 'cab' ? '外から見る' : flying ? '機体のカメラで見る' : '運転席から見る';
     if (this.seat.textContent !== other) this.seat.textContent = other;
+    // 遠くへ歩いたり、場所を移ったりすると、会話は終わる
+    if (this.chat.open && !w.talking) this.chat.end();
+    if (this.panel.classList.contains('talking') !== this.chat.open) this.panel.classList.toggle('talking', this.chat.open);
+    const near = this.chat.open ? null : w.near;
+    if (this.call.hidden !== !near) this.call.hidden = !near;
+    if (near) {
+      const name = `${TALKS[near.id].name}に話しかける`;
+      if (this.call.textContent !== name) this.call.textContent = name;
+    }
     let text = '';
     if (w.clock - this.since < 7) text = this.help;
+    else if (this.beckon(w)) text = '手を振っている人に近づくと、話を聞けます。';
     else if (w.sight) text = SIGHTS[w.sight];
     else {
       text = (w.site === 'eva' ? ORBIT : w.site === 'departure' ? AFLOAT : w.site === 'cruise' ? ABOARD : w.room ? ROOM : NOTES).find(([x, z, r]) => Math.hypot(w.x - x, w.z - z) < r)?.[3] ?? '';
@@ -208,12 +288,31 @@ export class Stroll {
     if (text) this.note.textContent = phrases(text);
   }
 
+  /** まだ誰とも話していないとき、外で人の近くに来たら、話せることを伝える */
+  private met = false;
+  private beckon(w: Walk): boolean {
+    return !this.met && w.site === 'stay' && !w.indoors && !w.seat && !w.near && w.folk.some((p) => Math.hypot(p.x - w.x, p.z - w.z) < 13);
+  }
+
+  private speak(): void {
+    const p = this.walk.near;
+    if (!p) return;
+    this.met = true;
+    this.clear();
+    // 横向きのスマートフォンでは、文が右側に出る（style.css の max-height: 460px と同じ条件）
+    this.walk.aside = matchMedia('(max-height: 460px)').matches ? 0.42 : 0;
+    this.walk.greet(p.id);
+    this.chat.start(p.id, this.walk.hour);
+    this.panel.classList.add('talking');
+    this.call.hidden = true;
+  }
+
   private get help(): string {
     if (this.walk.site === 'eva') return this.touch ? '左の丸で、見ているほうへ飛びます' : 'W A S D で、見ているほうへ飛ぶ。ドラッグで見回す';
     if (this.walk.site === 'departure') return this.touch ? '左の丸で、見ているほうへ体を押し出します' : 'W A S D で、見ているほうへ体を押し出す。ドラッグで見回す';
     if (this.walk.seat && this.walk.craft === 'drone') return this.touch ? '左の丸で進み、曲がります。右の矢印で上り下りします' : 'W と S で前後に、A と D で曲がる。スペースで上がり、Shift で下がる';
     if (this.walk.seat) return this.touch ? '左の丸を上へ倒すと進み、横へ倒すと曲がります' : 'W で進み、S で止まって下がる。A と D で曲がり、ドラッグで見回す';
-    return this.touch ? '左の丸で歩き、景色をなぞると見回せます' : 'W A S D で歩く。ドラッグか左右の矢印で見回す。Shift で速く、スペースで跳ぶ';
+    return this.touch ? '左の丸で歩き、景色をなぞると見回せます' : 'W A S D で歩く。ドラッグか左右の矢印で見回す。Shift で速く、スペースで跳ぶ。人の近くでは E で話しかける';
   }
 
   private quit(): void {
@@ -291,7 +390,8 @@ export class Stroll {
 
   private readonly down = (e: KeyboardEvent): void => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'Escape') return this.leave();
+    if (e.key === 'Escape') return this.chat.open ? this.walk.part() : this.leave();
+    if (e.code === 'KeyE' && !e.repeat && !this.chat.open) return this.speak();
     if (e.code === 'Space') {
       const flying = this.walk.seat !== null && this.walk.craft === 'drone';
       if (document.activeElement instanceof HTMLButtonElement && !flying) return;
